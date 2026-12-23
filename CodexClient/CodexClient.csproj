@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <Version>0.3.0</Version>
+    <Authors>Codex Team</Authors>
+    <Product>Codex Infinity</Product>
+    <Description>Standalone iOS-style toolbar client and launcher for AdventureQuest Worlds Infinity.</Description>
+    <ApplicationIcon>..\Patcher\logo_codex.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" Version="0.11.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\CodexClient.Core.dll" Link="Resources\CodexClient.Core.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\0Harmony.dll" Link="Resources\0Harmony.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\Concentus.dll" Link="Resources\Concentus.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\System.Memory.dll" Link="Resources\System.Memory.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\System.Buffers.dll" Link="Resources\System.Buffers.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\System.Runtime.CompilerServices.Unsafe.dll" Link="Resources\System.Runtime.CompilerServices.Unsafe.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\System.Numerics.Vectors.dll" Link="Resources\System.Numerics.Vectors.dll" />
+  </ItemGroup>
+</Project>

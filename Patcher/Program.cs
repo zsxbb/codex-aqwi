@@ -27,17 +27,17 @@ class Program
         Console.WriteLine("=================================================");
         Console.WriteLine("[Codex Patcher] Starting patcher...");
 
-        // 1. Get path to AutoAttackTrainer.dll (same folder as Patcher.exe)
+        // 1. Get path to CodexClient.Core.dll (same folder as Patcher.exe)
         string currentDir = AppDomain.CurrentDomain.BaseDirectory;
-        string trainerSrcPath = Path.Combine(currentDir, "AutoAttackTrainer.dll");
+        string trainerSrcPath = Path.Combine(currentDir, "CodexClient.Core.dll");
 
-        if (!File.Exists(trainerSrcPath) && !HasEmbeddedFile("AutoAttackTrainer.dll"))
+        if (!File.Exists(trainerSrcPath) && !HasEmbeddedFile("CodexClient.Core.dll"))
         {
             // If running in development environment, fall back to project build directory
-            string devPath = Path.GetFullPath(Path.Combine(currentDir, "..", "..", "..", "..", "AutoAttackTrainer", "bin", "Release", "netstandard2.1", "AutoAttackTrainer.dll"));
+            string devPath = Path.GetFullPath(Path.Combine(currentDir, "..", "..", "..", "..", "CodexClientCore", "bin", "Release", "netstandard2.1", "CodexClient.Core.dll"));
             if (!File.Exists(devPath))
             {
-                devPath = Path.GetFullPath(Path.Combine(currentDir, "..", "..", "..", "..", "AutoAttackTrainer", "bin", "Debug", "netstandard2.1", "AutoAttackTrainer.dll"));
+                devPath = Path.GetFullPath(Path.Combine(currentDir, "..", "..", "..", "..", "CodexClientCore", "bin", "Debug", "netstandard2.1", "CodexClient.Core.dll"));
             }
             if (File.Exists(devPath))
             {
@@ -45,7 +45,7 @@ class Program
             }
             else
             {
-                Console.WriteLine($"[Error] AutoAttackTrainer.dll not found in the patcher folder or embedded resources.");
+                Console.WriteLine($"[Error] CodexClient.Core.dll not found in the patcher folder or embedded resources.");
                 WaitExit(isSilent);
                 return;
             }
@@ -98,28 +98,28 @@ class Program
         Console.WriteLine($"\n[Codex Patcher] Target directory set to: {gameManagedDir}");
         string targetDllPath = Path.Combine(gameManagedDir, "Assembly-CSharp.dll");
         string backupDllPath = Path.Combine(gameManagedDir, "Assembly-CSharp.dll.bak");
-        string trainerDestPath = Path.Combine(gameManagedDir, "AutoAttackTrainer.dll");
+        string trainerDestPath = Path.Combine(gameManagedDir, "CodexClient.Core.dll");
         string harmonySrcPath = Path.Combine(Path.GetDirectoryName(trainerSrcPath), "0Harmony.dll");
         string harmonyDestPath = Path.Combine(gameManagedDir, "0Harmony.dll");
 
         try
         {
-            // 3. Extract and Deploy AutoAttackTrainer.dll and 0Harmony.dll to target directory
-            bool deployedTrainer = ExtractEmbeddedFile("AutoAttackTrainer.dll", trainerDestPath);
+            // 3. Extract and Deploy CodexClient.Core.dll and 0Harmony.dll to target directory
+            bool deployedTrainer = ExtractEmbeddedFile("CodexClient.Core.dll", trainerDestPath);
             if (deployedTrainer)
             {
-                Console.WriteLine($"[Codex Patcher] Extracted and deployed AutoAttackTrainer.dll directly to game folder.");
+                Console.WriteLine($"[Codex Patcher] Extracted and deployed CodexClient.Core.dll directly to game folder.");
             }
             else
             {
                 if (File.Exists(trainerSrcPath))
                 {
-                    Console.WriteLine($"[Codex Patcher] Deploying AutoAttackTrainer.dll from local file...");
+                    Console.WriteLine($"[Codex Patcher] Deploying CodexClient.Core.dll from local file...");
                     File.Copy(trainerSrcPath, trainerDestPath, true);
                 }
                 else
                 {
-                    Console.WriteLine($"[Error] AutoAttackTrainer.dll could not be extracted or found locally.");
+                    Console.WriteLine($"[Error] CodexClient.Core.dll could not be extracted or found locally.");
                     WaitExit(isSilent);
                     return;
                 }
@@ -161,7 +161,7 @@ class Program
                             alreadyInjected = startMethod.Body.Instructions.Any(inst =>
                                 inst.OpCode == OpCodes.Ldtoken &&
                                 inst.Operand is TypeReference tr &&
-                                tr.Name == "AutoAttackTrainer"
+                                tr.Name == "CodexClientCore"
                             );
                         }
                     }
@@ -220,11 +220,11 @@ class Program
                         var getTypeFromHandleMethod = typeDef.Methods.First(m => m.Name == "GetTypeFromHandle" && m.Parameters.Count == 1 && m.Parameters[0].ParameterType.Name == "RuntimeTypeHandle");
                         var getTypeFromHandleRef = module.ImportReference(getTypeFromHandleMethod);
 
-                        // 7. Import AutoAttackTrainer references
-                        Console.WriteLine("[Codex Patcher] Importing AutoAttackTrainer references...");
+                        // 7. Import CodexClientCore references
+                        Console.WriteLine("[Codex Patcher] Importing CodexClientCore references...");
                         using (var trainerAssembly = AssemblyDefinition.ReadAssembly(trainerDestPath, readerParameters))
                         {
-                            var trainerType = trainerAssembly.MainModule.Types.First(t => t.FullName == "AutoAttackTrainer");
+                            var trainerType = trainerAssembly.MainModule.Types.First(t => t.FullName == "CodexClientCore");
                             var trainerTypeRef = module.ImportReference(trainerType);
 
                             // 8. Hook Main.Start()
@@ -232,7 +232,7 @@ class Program
                             var mainType = module.Types.First(t => t.FullName == "Main");
                             var startMethod = mainType.Methods.First(m => m.Name == "Start");
 
-                            bool isAlreadyInjected = startMethod.Body.Instructions.Any(inst => inst.OpCode == OpCodes.Ldtoken && inst.Operand is TypeReference tr && tr.Name == "AutoAttackTrainer");
+                            bool isAlreadyInjected = startMethod.Body.Instructions.Any(inst => inst.OpCode == OpCodes.Ldtoken && inst.Operand is TypeReference tr && tr.Name == "CodexClientCore");
                             if (!isAlreadyInjected)
                             {
                                 var il = startMethod.Body.GetILProcessor();
@@ -256,7 +256,7 @@ class Program
                             }
                             else
                             {
-                                Console.WriteLine("[Codex Patcher] Main.Start() already contains AutoAttackTrainer hook.");
+                                Console.WriteLine("[Codex Patcher] Main.Start() already contains CodexClientCore hook.");
                             }
                         }
                     }

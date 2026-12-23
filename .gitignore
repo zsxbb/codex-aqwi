@@ -4,7 +4,7 @@
 [Dd]ebug/
 [Rr]elease/
 
-# User-specific settings & configurations
+# User-specific settings & IDE folders
 *.user
 *.userosscache
 *.sln.docstates
@@ -13,26 +13,30 @@
 .idea/
 .vscode/
 .env
+*.log
 
 # OS-specific files
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Generated config
+# Generated config & local runtime files
 Config.g.cs
+gamepath.txt
 
-# Decompiled game assembly reference dump
+# Decompiled game assembly reference dumps (never commit game binaries/dumps)
+/*-Assembly-CSharp/
 /Latest_Assembly-CSharp/
+*_Assembly-CSharp/
 
-# Large archive files & backups
+# Build & release artifacts (produced by GitHub Actions workflows)
 *.rar
 *.zip
 *.7z
 *.bak
-
-# Publish artifacts
+*.pdb
+/Publish/*.exe
 /Publish/*.rar
 /Publish/*.zip
 /Publish/*.pdb
-/Publish/CodexSetup.exe
+/Publish/CodexClient/

@@ -40,13 +40,13 @@ UninstallDisplayIcon={app}\logo_codex.ico
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "AutoAttackTrainer\bin\Release\netstandard2.1\AutoAttackTrainer.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "AutoAttackTrainer\bin\Release\netstandard2.1\0Harmony.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "AutoAttackTrainer\bin\Release\netstandard2.1\Concentus.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "AutoAttackTrainer\bin\Release\netstandard2.1\System.Memory.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "AutoAttackTrainer\bin\Release\netstandard2.1\System.Buffers.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "AutoAttackTrainer\bin\Release\netstandard2.1\System.Runtime.CompilerServices.Unsafe.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "AutoAttackTrainer\bin\Release\netstandard2.1\System.Numerics.Vectors.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "CodexClient.Core\bin\Release\netstandard2.1\CodexClient.Core.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "CodexClient.Core\bin\Release\netstandard2.1\0Harmony.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "CodexClient.Core\bin\Release\netstandard2.1\Concentus.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "CodexClient.Core\bin\Release\netstandard2.1\System.Memory.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "CodexClient.Core\bin\Release\netstandard2.1\System.Buffers.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "CodexClient.Core\bin\Release\netstandard2.1\System.Runtime.CompilerServices.Unsafe.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "CodexClient.Core\bin\Release\netstandard2.1\System.Numerics.Vectors.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Patcher\bin\Release\net8.0\win-x64\publish\Patcher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Publish\logo_codex.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Publish\README.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme

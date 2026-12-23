@@ -12,17 +12,17 @@ public class TrainerCmd : ChatAction
 
 	public override void Execute()
 	{
-		bool flag = AutoAttackTrainer.Instance != null;
+		bool flag = CodexClientCore.Instance != null;
 		if (flag)
 		{
-			AutoAttackTrainer.Instance.ToggleMenu();
+			CodexClientCore.Instance.ToggleMenu();
 		}
 		else
 		{
 			bool flag2 = Singleton<UIChat>.Instance != null;
 			if (flag2)
 			{
-				Singleton<UIChat>.Instance.SetText("<color=red>[Codex] Error: AutoAttackTrainer instance is missing.</color>");
+				Singleton<UIChat>.Instance.SetText("<color=red>[Codex] Error: CodexClientCore instance is missing.</color>");
 			}
 		}
 	}

@@ -10,12 +10,12 @@ using UnityEngine.EventSystems;
 using HarmonyLib;
 
 // Token: 0x02000006 RID: 6
-public class AutoAttackTrainer : MonoBehaviour
+public class CodexClientCore : MonoBehaviour
 {
 	// Token: 0x17000001 RID: 1
 	// (get) Token: 0x06000006 RID: 6 RVA: 0x000020A2 File Offset: 0x000002A2
 	// (set) Token: 0x06000007 RID: 7 RVA: 0x000020A9 File Offset: 0x000002A9
-	public static AutoAttackTrainer Instance { get; private set; }
+	public static CodexClientCore Instance { get; private set; }
 
 	// Token: 0x17000002 RID: 2
 	// (get) Token: 0x06000008 RID: 8 RVA: 0x000020B4 File Offset: 0x000002B4
@@ -55,6 +55,13 @@ public class AutoAttackTrainer : MonoBehaviour
 	}
 
 	// Token: 0x0600000A RID: 10 RVA: 0x0000210C File Offset: 0x0000030C
+	public bool IsActivated => true;
+
+	public void ResetAll()
+	{
+		this.ResetAllFeatures();
+	}
+
 	private void ResetAllFeatures()
 	{
 		this.autoTarget = false;
@@ -65,7 +72,7 @@ public class AutoAttackTrainer : MonoBehaviour
 		this.infiniteRange = false;
 		this.keepCellOnDeath = false;
 		this.autoLoot = false;
-		this.lootMode = AutoAttackTrainer.LootMode.None;
+		this.lootMode = CodexClientCore.LootMode.None;
 		this.maidEnabled = false;
 		this.maidActive = false;
 		this.noclip = false;
@@ -122,13 +129,14 @@ public class AutoAttackTrainer : MonoBehaviour
 	// Token: 0x0600000F RID: 15 RVA: 0x00002214 File Offset: 0x00000414
 	private void Awake()
 	{
-		bool flag = AutoAttackTrainer.Instance == null;
+		bool flag = CodexClientCore.Instance == null;
 		if (flag)
 		{
-			AutoAttackTrainer.Instance = this;
+			CodexClientCore.Instance = this;
 			UnityEngine.Object.DontDestroyOnLoad(base.gameObject);
 			Loom.Initialize();
 			base.gameObject.AddComponent<VoiceChatManager>();
+			base.gameObject.AddComponent<CodexPipeServer>();
 			try
 			{
 				var harmony = new Harmony("com.codex.trainer");
@@ -167,7 +175,10 @@ public class AutoAttackTrainer : MonoBehaviour
 	// Token: 0x06000010 RID: 16 RVA: 0x0000232C File Offset: 0x0000052C
 	private void Start()
 	{
-		this.activationKey = PlayerPrefs.GetString("Codex_ActivationKey", "");
+		if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CODEX_PIPE")))
+		{
+			this.showMenu = false;
+		}
 		this.trainerCoroutine = base.StartCoroutine(this.TrainerLoop());
 	}
 
@@ -188,12 +199,8 @@ public class AutoAttackTrainer : MonoBehaviour
 	// Token: 0x06000012 RID: 18 RVA: 0x00002378 File Offset: 0x00000578
 	public void ToggleMenu()
 	{
-		this.showMenu = !this.showMenu;
-		bool flag = Singleton<UIChat>.Instance != null;
-		if (flag)
-		{
-			Singleton<UIChat>.Instance.SetText(this.showMenu ? "<color=green>[Codex] Draggable menu is now visible.</color>" : "<color=yellow>[Codex] Draggable menu hidden. Press F11 to show it.</color>");
-		}
+		// In-game IMGUI menu has been removed; controls live in CodexClient toolbar.
+		this.showMenu = false;
 	}
 
 	public static bool InterceptChat(string s)
@@ -204,15 +211,15 @@ public class AutoAttackTrainer : MonoBehaviour
 		string cmd = parts[0].Trim('/').ToLower();
 		if (cmd == "codex")
 		{
-			if (AutoAttackTrainer.Instance != null)
+			if (CodexClientCore.Instance != null)
 			{
-				AutoAttackTrainer.Instance.ToggleMenu();
+				CodexClientCore.Instance.ToggleMenu();
 			}
 			else
 			{
 				if (Singleton<UIChat>.Instance != null)
 				{
-					Singleton<UIChat>.Instance.SetText("<color=red>[Codex] Error: AutoAttackTrainer instance is missing.</color>");
+					Singleton<UIChat>.Instance.SetText("<color=red>[Codex] Error: CodexClientCore instance is missing.</color>");
 				}
 			}
 			return true;
@@ -236,7 +243,7 @@ public class AutoAttackTrainer : MonoBehaviour
 		for (;;)
 		{
 			yield return new WaitForSeconds(this.tickRate);
-			bool flag = !this.isEnabled || !this.isActivated;
+			bool flag = !this.isEnabled;
 			if (!flag)
 			{
 				Player mainPlayer = Entity.mainPlayer;
@@ -344,7 +351,7 @@ public class AutoAttackTrainer : MonoBehaviour
 								}
 							}
 						}
-						bool flag21 = this.autoLoot && this.lootMode != AutoAttackTrainer.LootMode.None && Game.lootItems != null && Game.lootItems.hasLoot();
+						bool flag21 = this.autoLoot && this.lootMode != CodexClientCore.LootMode.None && Game.lootItems != null && Game.lootItems.hasLoot();
 						if (flag21)
 						{
 							this.AutoLootDrops();
@@ -487,7 +494,7 @@ public class AutoAttackTrainer : MonoBehaviour
 	{
 		try
 		{
-			bool flag = this.lootMode == AutoAttackTrainer.LootMode.None;
+			bool flag = this.lootMode == CodexClientCore.LootMode.None;
 			if (!flag)
 			{
 				List<InventoryItem> lootList = Game.lootItems.getLootList();
@@ -499,7 +506,7 @@ public class AutoAttackTrainer : MonoBehaviour
 						bool flag3 = inventoryItem != null;
 						if (flag3)
 						{
-							bool flag4 = this.lootMode == AutoAttackTrainer.LootMode.SelectDrop;
+							bool flag4 = this.lootMode == CodexClientCore.LootMode.SelectDrop;
 							if (flag4)
 							{
 								bool flag5 = string.IsNullOrWhiteSpace(this.lootSearchNames);
@@ -564,7 +571,8 @@ public class AutoAttackTrainer : MonoBehaviour
 	// Token: 0x06000018 RID: 24 RVA: 0x000028CC File Offset: 0x00000ACC
 	private void OnGUI()
 	{
-		bool flag = !this.showMenu;
+		// In-game IMGUI overlay removed cleanly.
+		bool flag = true;
 		if (!flag)
 		{
 			Event current = Event.current;
@@ -664,56 +672,7 @@ public class AutoAttackTrainer : MonoBehaviour
 			return;
 		}
 
-		bool hasPlayer = Entity.mainPlayer != null && !string.IsNullOrEmpty(Entity.mainPlayer.Name);
-		if (hasPlayer)
-		{
-			string expected = this.GenerateKey(Entity.mainPlayer.Name);
-			this.isActivated = (this.activationKey.Trim() == expected);
-		}
-		else
-		{
-			this.isActivated = false;
-		}
-
-		if (!this.isActivated)
-		{
-			GUILayout.Label("<b><color=orange>Activation Required</color></b>", Array.Empty<GUILayoutOption>());
-			GUILayout.Space(5f);
-			if (hasPlayer)
-			{
-				GUILayout.Label($"Username: <color=cyan>{Entity.mainPlayer.Name}</color>", Array.Empty<GUILayoutOption>());
-				GUILayout.Space(5f);
-				GUILayout.BeginHorizontal(Array.Empty<GUILayoutOption>());
-				GUILayout.Label("Key:", new GUILayoutOption[] { GUILayout.Width(40f) });
-				string newKey = GUILayout.TextField(this.activationKey, 5, Array.Empty<GUILayoutOption>());
-				if (Event.current.type == EventType.Repaint) this.activationKeyRect = GUILayoutUtility.GetLastRect();
-				if (newKey != this.activationKey)
-				{
-					this.activationKey = newKey.Trim();
-					PlayerPrefs.SetString("Codex_ActivationKey", this.activationKey);
-					PlayerPrefs.Save();
-				}
-				GUILayout.EndHorizontal();
-				
-				GUILayout.Space(5f);
-				if (!string.IsNullOrEmpty(this.activationKey))
-				{
-					GUILayout.Label("<color=red>Invalid activation key!</color>", Array.Empty<GUILayoutOption>());
-				}
-				else
-				{
-					GUILayout.Label("<color=yellow>Enter your 5-digit activation key.</color>", Array.Empty<GUILayoutOption>());
-				}
-			}
-			else
-			{
-				GUILayout.Label("<color=yellow>Waiting for character to load...</color>", Array.Empty<GUILayoutOption>());
-			}
-			
-			GUILayout.Space(15f);
-			GUILayout.Label("<color=grey>Press <b>F11</b> to toggle menu visibility.</color>", Array.Empty<GUILayoutOption>());
-			return;
-		}
+		GUILayout.Space(2f);
 
 		string text = "Status: No Character Loaded";
 		bool flag = Entity.mainPlayer != null;
@@ -831,38 +790,38 @@ public class AutoAttackTrainer : MonoBehaviour
 			{
 				GUILayout.BeginHorizontal(Array.Empty<GUILayoutOption>());
 				GUILayout.Space(20f);
-				bool flag12 = this.lootMode == AutoAttackTrainer.LootMode.SelectDrop;
-				bool flag13 = this.lootMode == AutoAttackTrainer.LootMode.AllDrop;
+				bool flag12 = this.lootMode == CodexClientCore.LootMode.SelectDrop;
+				bool flag13 = this.lootMode == CodexClientCore.LootMode.AllDrop;
 				bool flag14 = GUILayout.Toggle(flag12, "SELECT DROP", Array.Empty<GUILayoutOption>());
 				bool flag15 = GUILayout.Toggle(flag13, "ALL DROP", Array.Empty<GUILayoutOption>());
 				bool flag16 = flag14 && !flag12;
 				if (flag16)
 				{
-					this.lootMode = AutoAttackTrainer.LootMode.SelectDrop;
+					this.lootMode = CodexClientCore.LootMode.SelectDrop;
 				}
 				else
 				{
 					bool flag17 = !flag14 && flag12;
 					if (flag17)
 					{
-						this.lootMode = AutoAttackTrainer.LootMode.None;
+						this.lootMode = CodexClientCore.LootMode.None;
 					}
 				}
 				bool flag18 = flag15 && !flag13;
 				if (flag18)
 				{
-					this.lootMode = AutoAttackTrainer.LootMode.AllDrop;
+					this.lootMode = CodexClientCore.LootMode.AllDrop;
 				}
 				else
 				{
 					bool flag19 = !flag15 && flag13;
 					if (flag19)
 					{
-						this.lootMode = AutoAttackTrainer.LootMode.None;
+						this.lootMode = CodexClientCore.LootMode.None;
 					}
 				}
 				GUILayout.EndHorizontal();
-				bool flag20 = this.lootMode == AutoAttackTrainer.LootMode.SelectDrop;
+				bool flag20 = this.lootMode == CodexClientCore.LootMode.SelectDrop;
 				if (flag20)
 				{
 					GUILayout.BeginHorizontal(Array.Empty<GUILayoutOption>());
@@ -878,7 +837,7 @@ public class AutoAttackTrainer : MonoBehaviour
 			}
 			else
 			{
-				this.lootMode = AutoAttackTrainer.LootMode.None;
+				this.lootMode = CodexClientCore.LootMode.None;
 			}
 			GUILayout.Space(5f);
 			GUILayout.Label("<b>MAID Settings:</b>", Array.Empty<GUILayoutOption>());
@@ -949,17 +908,6 @@ public class AutoAttackTrainer : MonoBehaviour
 			}
 			GUILayout.EndHorizontal();
 			GUI.enabled = true;
-			GUILayout.Space(10f);
-			GUILayout.BeginHorizontal(Array.Empty<GUILayoutOption>());
-			GUILayout.Label("<color=green>Activated</color> for: <b>" + Entity.mainPlayer.Name + "</b>", Array.Empty<GUILayoutOption>());
-			if (GUILayout.Button("Reset Key", GUILayout.Width(80f)))
-			{
-				this.activationKey = "";
-				this.isActivated = false;
-				PlayerPrefs.DeleteKey("Codex_ActivationKey");
-				PlayerPrefs.Save();
-			}
-			GUILayout.EndHorizontal();
 		}
 		else if (this.currentTab == 1)
 		{
@@ -1091,8 +1039,7 @@ public class AutoAttackTrainer : MonoBehaviour
 		if (!this.isResizing && !(Event.current.type == EventType.MouseDown && resizeZone.Contains(Event.current.mousePosition)))
 		{
 			Vector2 mousePos = Event.current.mousePosition;
-			bool overInput = (this.activationKeyRect.Contains(mousePos) || 
-							  this.targetSearchRect.Contains(mousePos) || 
+			bool overInput = (this.targetSearchRect.Contains(mousePos) || 
 							  this.lootSearchRect.Contains(mousePos) || 
 							  this.maidTargetRect.Contains(mousePos));
 			if (!overInput)
@@ -1102,32 +1049,16 @@ public class AutoAttackTrainer : MonoBehaviour
 		}
 	}
 
-	private string activationKey = "";
-	private bool isActivated = false;
 	private bool isMinimized = false;
 	private int currentTab = 0;
 	private bool showActivePeers = false;
 
-	private Rect activationKeyRect = Rect.zero;
 	private Rect targetSearchRect = Rect.zero;
 	private Rect lootSearchRect = Rect.zero;
 	private Rect maidTargetRect = Rect.zero;
 
-	private string GenerateKey(string username)
-	{
-		if (string.IsNullOrEmpty(username)) return "00000";
-		string input = username.Trim().ToLower() + Config.ActivationHashKey;
-		uint hash = 2166136261U;
-		foreach (char c in input)
-		{
-			hash ^= (uint)c;
-			hash *= 16777619U;
-		}
-		return ((hash % 90000U) + 10000U).ToString();
-	}
-
 	// Token: 0x04000005 RID: 5
-	private bool _isEnabled = false;
+	private bool _isEnabled = true;
 
 	private bool _noclip = false;
 
@@ -1166,23 +1097,23 @@ public class AutoAttackTrainer : MonoBehaviour
 
 	public static bool IsMouseOverTrainerUI()
 	{
-		if (AutoAttackTrainer.Instance == null || !AutoAttackTrainer.Instance.showMenu)
+		if (CodexClientCore.Instance == null || !CodexClientCore.Instance.showMenu)
 		{
 			return false;
 		}
 		Vector2 mp = Input.mousePosition;
 		Vector2 guiPos = new Vector2(mp.x, (float)Screen.height - mp.y);
-		return AutoAttackTrainer.Instance.windowRect.Contains(guiPos);
+		return CodexClientCore.Instance.windowRect.Contains(guiPos);
 	}
 
 	public static bool IsPointOverTrainerUI(Vector2 screenPoint)
 	{
-		if (AutoAttackTrainer.Instance == null || !AutoAttackTrainer.Instance.showMenu)
+		if (CodexClientCore.Instance == null || !CodexClientCore.Instance.showMenu)
 		{
 			return false;
 		}
 		Vector2 guiPos = new Vector2(screenPoint.x, (float)Screen.height - screenPoint.y);
-		return AutoAttackTrainer.Instance.windowRect.Contains(guiPos);
+		return CodexClientCore.Instance.windowRect.Contains(guiPos);
 	}
 
 	// Token: 0x04000006 RID: 6
@@ -1214,7 +1145,7 @@ public class AutoAttackTrainer : MonoBehaviour
 	public bool keepCellOnDeath = false;
 
 	// Token: 0x0400000F RID: 15
-	public AutoAttackTrainer.LootMode lootMode = AutoAttackTrainer.LootMode.None;
+	public CodexClientCore.LootMode lootMode = CodexClientCore.LootMode.None;
 
 	// Token: 0x04000010 RID: 16
 	public string lootSearchNames = "";
@@ -1229,7 +1160,7 @@ public class AutoAttackTrainer : MonoBehaviour
 	public string maidTargetUsername = "";
 
 	// Token: 0x04000014 RID: 20
-	public bool showMenu = true;
+	public bool showMenu = false;
 
 	// Token: 0x04000015 RID: 21
 	public Rect windowRect = new Rect(100f, 100f, 320f, 460f);
@@ -1280,7 +1211,7 @@ public static class UIChatActions_SendChatMessage_Patch
 	[HarmonyPrefix]
 	public static bool Prefix(string s)
 	{
-		if (AutoAttackTrainer.InterceptChat(s))
+		if (CodexClientCore.InterceptChat(s))
 		{
 			return false;
 		}
@@ -1294,7 +1225,7 @@ public static class Combat_isTargetInRange_Patch
 	[HarmonyPrefix]
 	public static bool Prefix(Entity src, Entity tgt, float hRange, float vRange, ref bool __result)
 	{
-		if (AutoAttackTrainer.Instance != null && AutoAttackTrainer.Instance.infiniteRange && src != null && src.isMainPlayer)
+		if (CodexClientCore.Instance != null && CodexClientCore.Instance.infiniteRange && src != null && src.isMainPlayer)
 		{
 			__result = true;
 			return false;
@@ -1309,7 +1240,7 @@ public static class ResponseResPlayer_Execute_Patch
 	[HarmonyPrefix]
 	public static bool Prefix(ResponseResPlayer __instance)
 	{
-		if (AutoAttackTrainer.Instance != null && AutoAttackTrainer.Instance.isEnabled && AutoAttackTrainer.Instance.keepCellOnDeath)
+		if (CodexClientCore.Instance != null && CodexClientCore.Instance.isEnabled && CodexClientCore.Instance.keepCellOnDeath)
 		{
 			Player player = Entity.getPlayer(__instance.unm);
 			if (player == null)
@@ -1360,7 +1291,7 @@ public static class InputManager_IsPointerOverUI_Patch
 	[HarmonyPrefix]
 	public static bool Prefix(Vector2 screenPos, ref bool __result)
 	{
-		if (AutoAttackTrainer.IsPointOverTrainerUI(screenPos))
+		if (CodexClientCore.IsPointOverTrainerUI(screenPos))
 		{
 			__result = true;
 			return false;
@@ -1375,7 +1306,7 @@ public static class InputManager_WorldClickBlockedByUI_Patch
 	[HarmonyPrefix]
 	public static bool Prefix(ref bool __result)
 	{
-		if (AutoAttackTrainer.IsMouseOverTrainerUI())
+		if (CodexClientCore.IsMouseOverTrainerUI())
 		{
 			__result = true;
 			return false;
@@ -1390,7 +1321,7 @@ public static class TouchWalkController_BeginWalkAt_Patch
 	[HarmonyPrefix]
 	public static bool Prefix(Vector2 screenPoint, ref bool __result)
 	{
-		if (AutoAttackTrainer.IsPointOverTrainerUI(screenPoint))
+		if (CodexClientCore.IsPointOverTrainerUI(screenPoint))
 		{
 			__result = false;
 			return false;
@@ -1405,7 +1336,7 @@ public static class TouchWalkController_UpdateMouseWalk_Patch
 	[HarmonyPrefix]
 	public static bool Prefix()
 	{
-		if (AutoAttackTrainer.IsMouseOverTrainerUI())
+		if (CodexClientCore.IsMouseOverTrainerUI())
 		{
 			return false;
 		}
@@ -1419,7 +1350,7 @@ public static class DragClickWalk_OnPointerDown_Patch
 	[HarmonyPrefix]
 	public static bool Prefix(PointerEventData e)
 	{
-		if (e != null && AutoAttackTrainer.IsPointOverTrainerUI(e.position))
+		if (e != null && CodexClientCore.IsPointOverTrainerUI(e.position))
 		{
 			return false;
 		}
@@ -1433,7 +1364,7 @@ public static class DragClickWalk_OnPointerUp_Patch
 	[HarmonyPrefix]
 	public static bool Prefix(PointerEventData e)
 	{
-		if (e != null && AutoAttackTrainer.IsPointOverTrainerUI(e.position))
+		if (e != null && CodexClientCore.IsPointOverTrainerUI(e.position))
 		{
 			return false;
 		}
@@ -1447,7 +1378,7 @@ public static class ClickableWalk_OnMouseDown_Patch
 	[HarmonyPrefix]
 	public static bool Prefix()
 	{
-		if (AutoAttackTrainer.IsMouseOverTrainerUI())
+		if (CodexClientCore.IsMouseOverTrainerUI())
 		{
 			return false;
 		}
@@ -1461,7 +1392,7 @@ public static class Targetable_OnMouseDown_Patch
 	[HarmonyPrefix]
 	public static bool Prefix()
 	{
-		if (AutoAttackTrainer.IsMouseOverTrainerUI())
+		if (CodexClientCore.IsMouseOverTrainerUI())
 		{
 			return false;
 		}

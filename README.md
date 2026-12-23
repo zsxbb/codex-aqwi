@@ -1,108 +1,83 @@
-# ⚔️ Codex Trainer — AdventureQuest Worlds: Infinity
+# Codex Client — AdventureQuest Worlds: Infinity
 
-**Codex Trainer** adalah modifikasi canggih dan *trainer in-game* mandiri untuk **AdventureQuest Worlds Infinity**. Dibangun menggunakan arsitektur dynamic injection (.NET & Harmony), mod ini menghadirkan beragam utilitas pertarungan otomatis, manipulasi mekanik permainan, serta fitur **WebRTC Proximity Voice Chat** terintegrasi secara langsung di dalam game.
-
----
-
-## 🌟 Fitur Unggulan
-
-### 🎙️ 1. WebRTC In-Game Voice Chat
-* **Komunikasi Suara Real-Time:** Ngobrol langsung dengan pemain sesama pengguna Codex di room yang sama tanpa perlu aplikasi pihak ketiga seperti Discord.
-* **Kompresi Audio Opus:** Menggunakan codec Opus standar industri (`Concentus`) untuk kualitas suara jernih dengan latensi ultra-rendah dan hemat kuota data.
-* **Pengaturan Audio Lengkap:**
-  * Dropdown pemilihan mikrofon perangkat keras secara langsung di dalam game.
-  * **Input Boost** (0% s/d 300%) untuk memperjelas suara mic yang pelan.
-  * **Output Volume Boost** (0% s/d 300%) serta indikator VU meter visual real-time.
-* **Koneksi Terenkripsi:** Paket audio dan signaling dilindungi dengan enkripsi data.
-
-### ⚔️ 2. Modifikasi Pertarungan (Combat & Farming)
-* **Auto Attack Otomatis:** Menyerang monster terdekat secara otomatis tanpa klik berulang, sangat optimal untuk grinding dan farming monster berjam-jam.
-* **Infinite Range (Bypass Jarak Serang):** Karakter dapat menyerang target dari mana saja di seluruh area layar tanpa batasan jarak (*melee to screen-wide reach*).
-* **Auto Target & Skill Rotation:** Otomatis mengunci target baru saat monster mati dan mengeksekusi rotasi skill.
-
-### 🏃 3. Movement & Respawn Tweaks
-* **Keep Cell on Death (Respawn di Tempat Mati):** Jika karakter Anda gugur saat boss raid atau farming, karakter akan langsung bangkit kembali di koordinat tempat Anda mati tanpa terlempar ke spawn cell awal.
-* **Speed Hack / Movement Tweaks:** Mempercepat mobilitas perpindahan karakter di area peta.
-
-### 💻 4. Antarmuka In-Game & Injeksi Mandiri
-* **Menu Tersembunyi (`/codex`):** Antarmuka GUI tampil elegan di dalam game hanya saat dipanggil lewat chat, tidak mengotori layar permainan utama.
-* **Single-File Dynamic Patcher:** Executable mandiri `Patcher.exe` mengemas seluruh library dan dependensi di dalamnya tanpa membutuhkan DLL tercecer.
-* **Sistem Lisensi Aman:** Proteksi aktivasi berbasis key authorization yang unik untuk setiap nama karakter pemain.
+**Codex Client** adalah launcher sekaligus toolbar client desktop bergaya **iOS Dark Mode** untuk **AdventureQuest Worlds: Infinity**. Cukup jalankan satu file portable **`CodexClient.exe`** — client otomatis mendeteksi folder game Steam, memasang payload trainer terbaru, mem-patch `Assembly-CSharp.dll` secara aman, dan menampilkan game tepat di bawah toolbar.
 
 ---
 
-## 📖 Tutorial Penggunaan
+## Fitur Utama
 
-### Langkah 1: Pemasangan (Instalasi)
+### Toolbar Atas (Akses Cepat)
+* **Auto Attack** — Satu toggle otomatis mengaktifkan *Auto Target*, *Auto Attack*, dan *Auto Skills*.
+* **Infinite Range** — Menyerang target dari mana saja di dalam layar tanpa batas jarak.
+* **Keep Cell on Death** — Respawn langsung di cell tempat Anda gugur.
+* **Status Pill** — Menampilkan nama karakter & cell aktif secara real-time (`player • cell`).
 
-Pemasangan dilakukan dengan sangat mudah menggunakan installer wizard otomatis:
-1. Pastikan game **AdventureQuest Worlds Infinity** di Steam dalam keadaan **tertutup** (tidak sedang berjalan).
-2. Unduh berkas **`CodexSetup.rar`** dari rilis resmi, lalu ekstrak berkas `CodexSetup.exe`.
-3. Jalankan **`CodexSetup.exe`**. Installer akan secara otomatis mendeteksi folder instalasi game Anda di Steam.
-4. Klik **Next** hingga selesai. Installer akan menyuntikkan patch secara instan dalam waktu < 2 detik.
+### Menu Lanjutan
+* **Combat** — Filter monster berdasarkan nama (`Filter by Monster Name`), *Clear Current Target*, *Auto Move to Target*, dan *Noclip*.
+* **Maid** — Follow & assist pemain lain (*Enable Maid*, *Maid Active*, input *Master Username*).
+* **Loot** — *Auto Loot*, pilihan mode (`None` / `Selected` / `All Drops`), dan filter nama item.
+* **Voice** — In-game **WebRTC Voice Chat** berbasis Opus (`Concentus`) dengan tombol *Connect/Disconnect*, *Mute Microphone*, *Deafen Audio*, dan kontrol volume cepat.
+* **More** — *Print Map Information in Chat*, *List Room Cells in Chat*, *Open Developer Console*, *Reset All Features*, *Open Game Folder*, *Re-Patch Game DLL*, dan *Restore Original Game DLL*.
 
----
-
-### Langkah 2: Cara Aktivasi Pertama Kali
-
-1. Buka game melalui Steam atau pintasan desktop **Play AQW Infinity with Codex**.
-2. Masuk ke karakter Anda dan kunjungi sembarang room (misal `/join battleon`).
-3. Pada kolom obrolan (chat), ketik:
-   ```text
-   /codex
-   ```
-4. Menu aktivasi Codex Trainer akan muncul di layar. Anda akan melihat status **"Activation Required"** beserta username karakter Anda.
-5. Salin username tersebut dan dapatkan **5-Digit Activation Key** dari penyedia mod/developer.
-6. Masukkan kode tersebut pada kotak input lisensi, lalu klik **Activate**.
-7. Menu fitur trainer akan langsung terbuka dan siap digunakan!
+### Kemudahan & Keamanan
+* **Tanpa Key / Langsung Pakai** — Tidak ada lagi sistem aktivasi per karakter maupun menu IMGUI lama di dalam game.
+* **Deteksi Steam Lintas Drive** — Otomatis memindai Registry Steam dan `libraryfolders.vdf`.
+* **Backup Otomatis (`.bak`)** — Selalu menyimpan salinan bersih `Assembly-CSharp.dll` sebelum patching.
+* **Sinkronisasi Penutupan** — Menggunakan Win32 Job Object (`KILL_ON_JOB_CLOSE`), sehingga game otomatis ikut tertutup saat `CodexClient.exe` ditutup.
+* **Fokus Keyboard Halus** — Mendukung penuh mengetik & tombol `Enter` di dalam game maupun kolom input popup (`Escape` untuk menutup popup).
 
 ---
 
-### Langkah 3: Menggunakan Fitur di Dalam Game
+## Struktur Repositori
 
-* **Membuka/Menutup Menu:** Ketik `/codex` di chat kapan saja saat bermain.
-* **Menjalankan Auto Attack:** Buka tab **Combat** pada GUI Codex, lalu centang kotak **Auto Attack**. Karakter Anda akan otomatis mengunci target dan menyerang.
-* **Mengaktifkan Voice Chat:** 
-  1. Masuk ke tab **Voice Chat**.
-  2. Klik tombol **Connect**.
-  3. Pilih input microphone Anda pada menu dropdown dan sesuaikan slider **Input Boost** serta **Output Volume**.
-  4. Suara Anda akan otomatis terdengar oleh pemain lain di room yang sama yang juga terhubung ke voice chat.
-
----
-
-### Langkah 4: Cara Menghapus (Uninstall Bersih)
-
-Jika Anda ingin bermain game dalam kondisi bersih tanpa mod:
-1. Buka **Windows Settings > Apps > Installed Apps** (atau Control Panel > Programs and Features).
-2. Cari **Codex Trainer**, lalu klik **Uninstall**.
-3. Uninstaller akan secara otomatis memulihkan berkas asli `Assembly-CSharp.dll` dari cadangan cadangan (`.bak`). Game Anda 100% kembali normal seperti semula.
+```text
+├── CodexClient.Core/   # Payload mod (.NET Standard 2.1, Harmony, Voice Chat & Named Pipe IPC)
+├── CodexClient/         # Desktop client WPF bergaya iOS Dark Mode (.NET 8 + Win32 host)
+├── Patcher/             # CLI patcher standalone (.NET 8 + Mono.Cecil)
+├── 0Harmony/            # Pustaka runtime patching Harmony
+├── Publish/             # Folder aset rilis lokal (ikon & output build diabaikan oleh Git)
+├── signaling.js         # Server signaling untuk fitur WebRTC Voice Chat
+├── setup.iss            # Skrip Inno Setup (opsional / legacy installer)
+└── PATCH_GUIDE.md       # Panduan build, update Steam patch & rencana CI/CD auto-update
+```
 
 ---
 
-## 🛡️ Keamanan & Privasi (Security & Anti-Cheat)
+## Cara Menggunakan (End-User)
 
-### 1. Penjelasan Peringatan Antivirus (False Positive)
-Saat mengunduh atau menjalankan installer/patcher, Windows Defender atau antivirus pihak ketiga mungkin menampilkan peringatan:
-> **Mengapa ini terjadi?**  
-> Modifikasi game PC bekerja dengan metode **Dynamic Assembly / Memory Injection** (menggunakan pustaka *Mono.Cecil* dan *Harmony*) untuk menyuntikkan instruksi ke dalam berkas biner game. Pola injeksi biner ini memiliki tanda perilaku yang sama persis dengan cara kerja mod game, reverse-engineering tools, dan cheat engine, sehingga sering memicu alarm *False Positive (Heuristic)* pada antivirus.
+### Persyaratan
+* Windows 10/11 (64-bit)
+* [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) *(jika menggunakan build framework-dependent)*
+* Game **AdventureQuest Worlds: Infinity** terpasang di Steam
 
-* **Jaminan Keamanan:** Berkas installer dan biner Codex dibangun langsung dari kode sumber terbuka di repositori ini, tidak memuat adware, cryptominer, trojan, atau spyware apa pun.
-* **Solusi:** Tambahkan berkas `CodexSetup.exe` atau folder game ke dalam daftar pengecualian (*Exclusion / Whitelist*) antivirus Anda jika terblokir.
+### Menjalankan
+1. Pastikan game sedang **tertutup**.
+2. Jalankan **`CodexClient.exe`**.
+3. Client otomatis mem-patch game (bila belum/habis update Steam) dan menyematkan jendela game di bawah toolbar.
+4. Gunakan toggle cepat di kanan atas atau buka dropdown menu di kiri atas.
 
----
-
-### 2. Stealth Chat Interception (Privasi Akun)
-* Perintah `/codex` diintercept langsung pada level client-side sebelum pesan teks dikirimkan ke server game Artix Entertainment.
-* Pesan perintah aktivasi atau pembukaan menu Anda **tidak akan pernah terkirim** ke server umum atau terbaca oleh pemain lain/game master (GM).
-
----
-
-### 3. Ketahanan Terhadap Update Game (Update-Persistence)
-* Bila Steam memperbarui game AQW Infinity, file biner game asli akan tertimpa versi baru.
-* Codex dirancang dengan sistem **Dynamic Hooking**: Patcher tidak menimpa file serialisasi Unity yang rentan membuat game crash. Anda cukup menjalankan kembali installer atau patcher satu kali setelah update Steam untuk mengaktifkan kembali mod tanpa perlu konfigurasi ulang.
+### Mengembalikan Game ke Kondisi Asli
+1. Tutup game.
+2. Buka menu **More → Restore Original Game DLL** di `CodexClient.exe`.
 
 ---
 
-## ⚖️ Penafian (Disclaimer)
-* Perangkat lunak ini dibuat untuk tujuan edukasi, penelitian modifikasi Unity engine, dan hiburan komunitas.
-* Penggunaan modifikasi dalam game daring selalu memiliki risiko regulasi akun dari pihak pengembang game. Gunakan fitur dengan bijak dan bertanggung jawab.
+## Build dari Source
+
+```powershell
+# 1. Build payload mod
+dotnet build CodexClient.Core\CodexClient.Core.csproj -c Release --nologo -v quiet
+
+# 2. Publish single-file CodexClient.exe
+dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --no-self-contained `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -o Publish\CodexClient --nologo -v quiet
+```
+
+> Catatan: `CodexClient.csproj` meng-embed seluruh 7 DLL dependensi dari `CodexClient.Core\bin\Release\netstandard2.1\`, jadi pastikan langkah 1 dijalankan sebelum langkah 2.
+
+---
+
+## Disclaimer
+* Proyek ini dibuat untuk tujuan edukasi, riset modifikasi Unity/.NET, dan hiburan komunitas.
+* Gunakan fitur modifikasi secara bijak dan bertanggung jawab.

@@ -18,12 +18,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\AutoAttackTrainer\bin\Release\netstandard2.1\AutoAttackTrainer.dll" Link="Resources\AutoAttackTrainer.dll" />
-    <EmbeddedResource Include="..\AutoAttackTrainer\bin\Release\netstandard2.1\0Harmony.dll" Link="Resources\0Harmony.dll" />
-    <EmbeddedResource Include="..\AutoAttackTrainer\bin\Release\netstandard2.1\Concentus.dll" Link="Resources\Concentus.dll" />
-    <EmbeddedResource Include="..\AutoAttackTrainer\bin\Release\netstandard2.1\System.Memory.dll" Link="Resources\System.Memory.dll" />
-    <EmbeddedResource Include="..\AutoAttackTrainer\bin\Release\netstandard2.1\System.Buffers.dll" Link="Resources\System.Buffers.dll" />
-    <EmbeddedResource Include="..\AutoAttackTrainer\bin\Release\netstandard2.1\System.Runtime.CompilerServices.Unsafe.dll" Link="Resources\System.Runtime.CompilerServices.Unsafe.dll" />
-    <EmbeddedResource Include="..\AutoAttackTrainer\bin\Release\netstandard2.1\System.Numerics.Vectors.dll" Link="Resources\System.Numerics.Vectors.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\CodexClient.Core.dll" Link="Resources\CodexClient.Core.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\0Harmony.dll" Link="Resources\0Harmony.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\Concentus.dll" Link="Resources\Concentus.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\System.Memory.dll" Link="Resources\System.Memory.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\System.Buffers.dll" Link="Resources\System.Buffers.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\System.Runtime.CompilerServices.Unsafe.dll" Link="Resources\System.Runtime.CompilerServices.Unsafe.dll" />
+    <EmbeddedResource Include="..\CodexClient.Core\bin\Release\netstandard2.1\System.Numerics.Vectors.dll" Link="Resources\System.Numerics.Vectors.dll" />
   </ItemGroup>
 </Project>
