@@ -40,24 +40,8 @@ jobs:
           "tag=v$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Building Codex Infinity v$ver"
 
-      - name: Download Unity Managed reference DLLs (if secret configured)
-        shell: pwsh
-        env:
-          MANAGED_ZIP_URL: ${{ secrets.UNITY_MANAGED_ZIP_URL }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:MANAGED_ZIP_URL)) {
-            Write-Error "Missing secret UNITY_MANAGED_ZIP_URL. Provide a URL to a zip containing the required AQW Infinity Managed DLLs (Assembly-CSharp.dll, 0Harmony.dll, UnityEngine.*.dll, Unity.TextMeshPro.dll)."
-            exit 1
-          }
-          $dest = "${{ runner.temp }}\aqwi-managed"
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          Invoke-WebRequest -Uri $env:MANAGED_ZIP_URL -OutFile "$env:TEMP\managed.zip" -UseBasicParsing
-          Expand-Archive -Path "$env:TEMP\managed.zip" -DestinationPath $dest -Force
-          Remove-Item "$env:TEMP\managed.zip" -Force
-          "GAME_MANAGED_DIR=$dest" | Out-File -FilePath $env:GITHUB_ENV -Append
-
       - name: Build CodexClient.Core
-        run: dotnet build CodexClient.Core\CodexClient.Core.csproj -c Release -p:Version=${{ steps.meta.outputs.version }} -p:GameManagedDir="${{ env.GAME_MANAGED_DIR }}" --nologo -v minimal
+        run: dotnet build CodexClient.Core\CodexClient.Core.csproj -c Release -p:Version=${{ steps.meta.outputs.version }} --nologo -v minimal
 
       - name: Publish CodexClient.exe
         run: |
