@@ -10,7 +10,7 @@
     <Authors>Codex Team</Authors>
     <Product>Codex Infinity</Product>
     <Description>Standalone dark toolbar client and launcher for AdventureQuest Worlds Infinity.</Description>
-    <ApplicationIcon>..\Patcher\logo_codex.ico</ApplicationIcon>
+    <ApplicationIcon>logo_codex.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

@@ -37,11 +37,9 @@
 ├── CodexClient/         # WPF dark desktop client (.NET 8 + Win32 host)
 ├── CodexClient.Core/    # In-game mod payload (.NET Standard 2.1, Harmony, Voice & Named Pipe IPC)
 ├── libs/                # Minimal reference DLLs for zero-secret CI builds
-├── Patcher/             # Standalone CLI patcher (.NET 8 + Mono.Cecil)
-├── 0Harmony/            # Harmony runtime patching library
+├── docs/                # GitHub Pages website (teal theme)
 ├── Publish/             # Local release assets (build outputs ignored by Git)
 ├── signaling.js         # WebRTC signaling server for Voice Chat
-├── setup.iss            # Legacy Inno Setup installer script (optional)
 ├── CHANGELOG.md         # Release history
 ├── PATCH_GUIDE.md       # Build, game-update, and CI/CD guide
 └── SECURITY.md          # Security policy & update integrity notes
