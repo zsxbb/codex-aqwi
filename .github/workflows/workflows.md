@@ -1,6 +1,6 @@
 # Codex Infinity — Update, Deploy & GitHub Release Workflow
 
-Standard checklist for every **Codex Infinity** version update, build verification, VPS deploy, and GitHub Release.
+Standard checklist for every **Codex Infinity** version update, build verification, VPS deploy, GitHub Release, and GitHub Pages (`docs/`) update.
 
 ---
 
@@ -15,6 +15,7 @@ Standard checklist for every **Codex Infinity** version update, build verificati
    * `CodexClient/CodexClient.csproj` → `<Version>X.Y.Z</Version>`
    * `CodexClient.Core/CodexClient.Core.csproj` → `<Version>X.Y.Z</Version>`
    * `CHANGELOG.md` → add `## [X.Y.Z] - YYYY-MM-DD`
+   * `docs/index.html` → update fallback version strings (`vX.Y.Z`) and any changed feature/install notes.
 
 ---
 
@@ -37,7 +38,7 @@ dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --self-conta
 ## 3. GitHub Commit, Tag & Deploy
 
 ```powershell
-git add .
+git add -A
 git commit -m "Release Codex Infinity vX.Y.Z"
 git tag vX.Y.Z
 git push origin main --tags
@@ -53,19 +54,23 @@ git push origin main --tags
 
 ---
 
-## 4. Post-Push Verification (GitHub)
+## 4. Post-Push Verification (GitHub & Website)
 
 1. **Actions tab:** Confirm **Release Codex Infinity** (`.github/workflows/release.yml`) completes green.
 2. **Releases tab:** Confirm the release contains **only one downloadable asset**:
-   * `Codex-Infinity-vX.Y.Z-windows-x64.zip` (bundles `CodexClient.exe`, `CodexClient.exe.sha256`, and `README.txt`)
+   * `Codex-Infinity-vX.Y.Z-windows-x64.zip` (self-contained; bundles `CodexClient.exe`, `CodexClient.exe.sha256`, and `README.txt`).
 3. **In-app auto-update:** Confirm the release is public and marked **Latest** so clients detect it via `releases/latest`, verify SHA-256, swap `CodexClient.exe`, and relaunch.
+4. **GitHub Pages (`docs/`):**
+   * Served from branch `main`, folder `/docs` (with `docs/.nojekyll`).
+   * Open `https://zsxbb.github.io/codex-aqwi/` (hard refresh `Ctrl+Shift+R`) and verify the latest version, download link, and download counter update cleanly.
 
 ---
 
 ## 5. GitHub Repository Requirements
 
-* **Visibility:** Public (required for unauthenticated `releases/latest` checks).
+* **Visibility:** Public (required for unauthenticated `releases/latest` checks and GitHub Pages).
 * **Actions permissions:** `Settings → Actions → General → Workflow permissions → Read and write permissions`.
+* **Pages source:** `Settings → Pages → Deploy from a branch → main / /docs`.
 * **Secrets:** None required (`libs/` is stored in the repository).
 
 ---
@@ -74,7 +79,7 @@ git push origin main --tags
 
 ```text
 Follow .github/workflows/workflows.md to release Codex Infinity vX.Y.Z.
-1. Sync <Version> in CodexClient.csproj and CodexClient.Core.csproj and update CHANGELOG.md.
+1. Sync <Version> in CodexClient.csproj and CodexClient.Core.csproj, update CHANGELOG.md, and update fallback version/notes in docs/index.html if needed.
 2. Verify clean builds of CodexClient.Core (without Config.g.cs) and CodexClient.exe with 0 errors.
 3. Ensure no build outputs, logs, or *-Assembly-CSharp/ dumps are committed.
 4. Commit and create tag vX.Y.Z locally (do not push unless asked), and provide the push command.
