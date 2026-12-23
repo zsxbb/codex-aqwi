@@ -36,8 +36,10 @@ jobs:
           } else {
             $ver = "${{ github.ref_name }}".TrimStart('v')
           }
+          $zipName = "Codex-Infinity-v$ver-windows-x64.zip"
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=v$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Building Codex Infinity v$ver"
 
       - name: Build CodexClient.Core
@@ -51,20 +53,95 @@ jobs:
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -o dist --nologo -v minimal
 
-      - name: Generate SHA-256 checksum
+      - name: Generate SHA-256 checksum and Windows .zip package
         shell: pwsh
         run: |
           Remove-Item "dist\*.pdb" -Force -ErrorAction SilentlyContinue
+          $ver = "${{ steps.meta.outputs.version }}"
+          $zipName = "${{ steps.meta.outputs.zip_name }}"
+
           $hash = (Get-FileHash "dist\CodexClient.exe" -Algorithm SHA256).Hash.ToLower()
           "$hash  CodexClient.exe" | Out-File -FilePath "dist\CodexClient.exe.sha256" -Encoding ascii
           Write-Host "SHA256: $hash"
+
+          $stage = "dist\_pkg"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "dist\CodexClient.exe" "$stage\CodexClient.exe" -Force
+          Copy-Item "dist\CodexClient.exe.sha256" "$stage\CodexClient.exe.sha256" -Force
+
+          $readme = @"
+          Codex Infinity v$ver (Windows 64-bit)
+          =====================================
+
+          Requirements
+          ------------
+          - Windows 10 / 11 (64-bit)
+          - .NET 8 Desktop Runtime: https://dotnet.microsoft.com/download/dotnet/8.0
+          - AdventureQuest Worlds: Infinity installed via Steam
+
+          How to Use
+          ----------
+          1. Make sure AdventureQuest Worlds: Infinity is closed.
+          2. Extract all files from this .zip to any folder.
+          3. Run CodexClient.exe.
+          4. The client automatically detects Steam, patches Assembly-CSharp.dll (with .bak backup), and launches the game beneath the top toolbar.
+
+          Quick Controls
+          --------------
+          - Auto Attack (top right): enables Auto Target + Auto Attack + Auto Skills.
+          - Infinite Range / Keep Cell on Death: one-click toggles on the toolbar.
+          - Combat / Maid / Loot / Voice / More: advanced menus on the left.
+
+          Restore Original Game
+          ---------------------
+          Close the game, then open: More -> Restore Original Game DLL.
+
+          Auto-Update
+          -----------
+          When a new release is available, a blue "Update" button appears automatically in the top toolbar.
+          You can also check manually via: More -> Check for Updates.
+          "@
+          Set-Content -Path "$stage\README.txt" -Value $readme -Encoding UTF8
+
+          Compress-Archive -Path "$stage\*" -DestinationPath "dist\$zipName" -Force
+          Remove-Item $stage -Recurse -Force
+          Get-ChildItem dist | Format-Table Name, Length -AutoSize
+
+      - name: Prepare Release Notes
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $zipName = "${{ steps.meta.outputs.zip_name }}"
+          $notes = @"
+          ## Codex Infinity $tag — Windows (x64)
+
+          **Requirements:** Windows 10/11 (64-bit) • [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) • AdventureQuest Worlds: Infinity (Steam)
+
+          ### Downloads
+          | File | Description |
+          |---|---|
+          | ``$zipName`` | **Recommended for new users** — extract and run ``CodexClient.exe`` (includes ``README.txt`` & checksum). |
+          | ``CodexClient.exe`` | Standalone portable executable (used by in-app auto-updater). |
+          | ``CodexClient.exe.sha256`` | SHA-256 checksum for integrity verification. |
+
+          ### Quick Start
+          1. Close AdventureQuest Worlds: Infinity if it is running.
+          2. Download & extract **``$zipName``**.
+          3. Run **``CodexClient.exe``** — it detects Steam, patches safely (`.bak` backup), and opens the game inside the toolbar client.
+
+          ### Restore Original Game
+          Close the game, then click **More → Restore Original Game DLL**.
+          "@
+          Set-Content -Path "dist\release-notes.md" -Value $notes -Encoding UTF8
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: Codex Infinity ${{ steps.meta.outputs.tag }}
+          body_path: dist/release-notes.md
           generate_release_notes: true
           files: |
+            dist/${{ steps.meta.outputs.zip_name }}
             dist/CodexClient.exe
             dist/CodexClient.exe.sha256
