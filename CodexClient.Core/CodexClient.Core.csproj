@@ -41,7 +41,11 @@
     <PackageReference Include="Concentus" Version="2.1.2" />
   </ItemGroup>
 
-  <Target Name="GenerateConfig" BeforeTargets="PrepareForBuild">
+  <Target Name="GenerateConfig" BeforeTargets="CoreCompile">
     <Exec Command="powershell -ExecutionPolicy Bypass -File &quot;$(ProjectDir)GenerateConfig.ps1&quot;" />
+    <ItemGroup>
+      <Compile Remove="$(ProjectDir)Config.g.cs" />
+      <Compile Include="$(ProjectDir)Config.g.cs" />
+    </ItemGroup>
   </Target>
 </Project>
