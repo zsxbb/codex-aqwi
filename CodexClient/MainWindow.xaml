@@ -49,8 +49,8 @@
 
                     <Border Background="#2C2C2E" BorderBrush="#44444A" BorderThickness="1" CornerRadius="12" Padding="6,3" Margin="0,0,8,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <ToggleButton x:Name="ToggleKeepCell" Style="{StaticResource PillToggle}" Click="ToggleKeepCell_Click" ToolTip="Respawn right where you died" />
-                            <TextBlock Text="Keep Cell on Death" Foreground="{StaticResource TextMain}" FontSize="11.5" FontWeight="Medium" VerticalAlignment="Center" Margin="6,0,2,0" />
+                            <ToggleButton x:Name="ToggleSmartMechanic" Style="{StaticResource PillToggle}" Click="ToggleSmartMechanic_Click" ToolTip="Auto-evade red zones, donuts, lasers &amp; missiles" />
+                            <TextBlock Text="Smart Mechanic" Foreground="{StaticResource TextMain}" FontSize="11.5" FontWeight="Medium" VerticalAlignment="Center" Margin="6,0,2,0" />
                         </StackPanel>
                     </Border>
 

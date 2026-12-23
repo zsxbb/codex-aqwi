@@ -67,6 +67,7 @@ public class CodexClientCore : MonoBehaviour
 		this.autoTarget = false;
 		this.targetByName = false;
 		this.autoMove = false;
+		this.smartEvade = false;
 		this.autoAttackSlot0 = false;
 		this.autoSkills = false;
 		this.infiniteRange = false;
@@ -134,8 +135,10 @@ public class CodexClientCore : MonoBehaviour
 		{
 			CodexClientCore.Instance = this;
 			UnityEngine.Object.DontDestroyOnLoad(base.gameObject);
+			Application.logMessageReceived += this.OnUnityLogReceived;
 			Loom.Initialize();
 			base.gameObject.AddComponent<VoiceChatManager>();
+			base.gameObject.AddComponent<SmartEvadeManager>();
 			base.gameObject.AddComponent<CodexPipeServer>();
 			try
 			{
@@ -172,6 +175,36 @@ public class CodexClientCore : MonoBehaviour
 		}
 	}
 
+	private static readonly object CrashLogLock = new object();
+	private void OnUnityLogReceived(string condition, string stackTrace, LogType type)
+	{
+		if (type != LogType.Exception && type != LogType.Assert) return;
+		try
+		{
+			string path = Environment.GetEnvironmentVariable("CODEX_CRASH_LOG");
+			if (string.IsNullOrEmpty(path)) return;
+			lock (CrashLogLock)
+			{
+				const int maxLines = 100;
+				var lines = new List<string>(maxLines + 1);
+				if (System.IO.File.Exists(path))
+				{
+					string[] existing = System.IO.File.ReadAllLines(path);
+					int start = Math.Max(0, existing.Length - (maxLines - 1));
+					for (int i = start; i < existing.Length; i++)
+						lines.Add(existing[i]);
+				}
+				string msg = (condition ?? "").Replace("\r", " ").Replace("\n", " ");
+				string st = (stackTrace ?? "").Replace("\r", " ").Replace("\n", " | ");
+				if (st.Length > 300) st = st.Substring(0, 300);
+				lines.Add($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [UNITY-{type}] {msg} | {st}");
+				while (lines.Count > maxLines) lines.RemoveAt(0);
+				System.IO.File.WriteAllLines(path, lines);
+			}
+		}
+		catch { }
+	}
+
 	// Token: 0x06000010 RID: 16 RVA: 0x0000232C File Offset: 0x0000052C
 	private void Start()
 	{
@@ -193,6 +226,48 @@ public class CodexClientCore : MonoBehaviour
 		if (this.noclip && Entity.mainPlayer != null)
 		{
 			this.SetNoclip(true);
+		}
+		if (this.isEnabled && (this.infiniteRange || this.smartEvade) && Entity.mainPlayer != null && !Entity.mainPlayer.isRooted && !Entity.mainPlayer.isStunned)
+		{
+			Entity.mainPlayer.isMovementBlocked = false;
+			Entity.mainPlayer.isDirectionBlocked = false;
+		}
+	}
+
+	public void CancelBattle()
+	{
+		this.autoAttackSlot0 = false;
+		this.autoSkills = false;
+		this.autoTarget = false;
+		this.autoMove = false;
+
+		Player mainPlayer = Entity.mainPlayer;
+		if (mainPlayer != null)
+		{
+			mainPlayer.target = null;
+			mainPlayer.StopWalking();
+		}
+		if (Singleton<Combat>.Instance != null)
+		{
+			Combat combatInstance = Singleton<Combat>.Instance;
+			FieldInfo autoAttackField = typeof(Combat).GetField("autoAttackController", BindingFlags.Instance | BindingFlags.NonPublic);
+			if (autoAttackField != null)
+			{
+				AutoAttackController autoAttackCtrl = autoAttackField.GetValue(combatInstance) as AutoAttackController;
+				if (autoAttackCtrl != null)
+				{
+					autoAttackCtrl.Stop();
+				}
+			}
+			if (combatInstance.ExecutionState != null)
+			{
+				combatInstance.ExecutionState.ClearAll();
+			}
+			combatInstance.CancelCast();
+		}
+		if (Singleton<AEC>.Instance != null && mainPlayer != null && mainPlayer.currentState == Entity.State.Combat)
+		{
+			Singleton<AEC>.Instance.sendRequest(new RequestMoveToCell("Enter", "Spawn"));
 		}
 	}
 
@@ -327,7 +402,9 @@ public class CodexClientCore : MonoBehaviour
 							}
 							target = null;
 						}
-						bool flag17 = shouldCombat && this.autoMove && !this.infiniteRange && mainPlayer.target != null && mainPlayer.target.currentState > Entity.State.Dead;
+						bool isEvading = SmartEvadeManager.Instance != null && (SmartEvadeManager.Instance.IsEvading || SmartEvadeManager.Instance.IsManualOverride);
+						bool autoAttacking = this.autoAttackSlot0 || this.autoSkills;
+						bool flag17 = shouldCombat && !isEvading && (this.autoMove || autoAttacking) && !this.infiniteRange && mainPlayer.target != null && mainPlayer.target.currentState > Entity.State.Dead;
 						if (flag17)
 						{
 							this.CheckAndMoveToTarget(mainPlayer);
@@ -562,6 +639,10 @@ public class CodexClientCore : MonoBehaviour
 
 	private void OnDestroy()
 	{
+		if (CodexClientCore.Instance == this)
+		{
+			Application.logMessageReceived -= this.OnUnityLogReceived;
+		}
 		if (privateBgTexture != null)
 		{
 			Destroy(privateBgTexture);
@@ -1134,6 +1215,8 @@ public class CodexClientCore : MonoBehaviour
 	// Token: 0x0400000B RID: 11
 	public bool autoMove = false;
 
+	public bool smartEvade = false;
+
 	// Token: 0x0400000C RID: 12
 	public bool autoLoot = false;
 
@@ -1234,13 +1317,87 @@ public static class Combat_isTargetInRange_Patch
 	}
 }
 
+[HarmonyPatch(typeof(Combat), "ArmPendingCastHold")]
+public static class Combat_ArmPendingCastHold_Patch
+{
+	[HarmonyPrefix]
+	public static bool Prefix()
+	{
+		var core = CodexClientCore.Instance;
+		if (core != null && core.isEnabled && (core.infiniteRange || core.smartEvade))
+		{
+			return false;
+		}
+		return true;
+	}
+}
+
+[HarmonyPatch(typeof(Combat), "StartCast")]
+public static class Combat_StartCast_Patch
+{
+	[HarmonyPrefix]
+	public static void Prefix(ref bool moveBreak)
+	{
+		var core = CodexClientCore.Instance;
+		if (core != null && core.isEnabled && (core.infiniteRange || core.smartEvade))
+		{
+			moveBreak = false;
+		}
+	}
+}
+
+[HarmonyPatch(typeof(Combat), "HasMoveBreakCast", MethodType.Getter)]
+public static class Combat_HasMoveBreakCast_Patch
+{
+	[HarmonyPrefix]
+	public static bool Prefix(ref bool __result)
+	{
+		var core = CodexClientCore.Instance;
+		if (core != null && core.isEnabled && (core.infiniteRange || core.smartEvade))
+		{
+			__result = false;
+			return false;
+		}
+		return true;
+	}
+}
+
+[HarmonyPatch(typeof(NodeRestrict), "Execute")]
+public static class NodeRestrict_Execute_Patch
+{
+	[HarmonyPostfix]
+	public static void Postfix(Entity caster)
+	{
+		var core = CodexClientCore.Instance;
+		if (core == null || !core.isEnabled || (!core.infiniteRange && !core.smartEvade))
+		{
+			return;
+		}
+		if (caster == null || !caster.isMainPlayer || caster.animation == null || caster.animation.queuedInitRestriction == null)
+		{
+			return;
+		}
+		foreach (var kv in caster.animation.queuedInitRestriction.ToArray())
+		{
+			RestrictTime rt = kv.Value;
+			if (rt.movement || rt.direction)
+			{
+				rt.movement = false;
+				rt.direction = false;
+				caster.animation.queuedInitRestriction[kv.Key] = rt;
+			}
+		}
+	}
+}
+
 [HarmonyPatch(typeof(ResponseResPlayer), "Execute")]
 public static class ResponseResPlayer_Execute_Patch
 {
 	[HarmonyPrefix]
 	public static bool Prefix(ResponseResPlayer __instance)
 	{
-		if (CodexClientCore.Instance != null && CodexClientCore.Instance.isEnabled && CodexClientCore.Instance.keepCellOnDeath)
+		var core = CodexClientCore.Instance;
+		if (core != null && core.isEnabled && (core.keepCellOnDeath || core.autoAttackSlot0 || core.autoSkills))
 		{
 			Player player = Entity.getPlayer(__instance.unm);
 			if (player == null)

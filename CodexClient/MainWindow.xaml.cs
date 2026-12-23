@@ -99,13 +99,17 @@ public partial class MainWindow : Window
                 {
                     wasFrozen = true;
                     freezeStartTicks = last;
-                    AppLogger.Warn($"UI_FREEZE_START stall={stallMs:0}ms gameReady={_gameReady} hwnd={_gameHwnd}");
+                    string msg = $"UI_FREEZE_START stall={stallMs:0}ms gameReady={_gameReady} hwnd={_gameHwnd}";
+                    AppLogger.Warn(msg);
+                    AppLogger.Crash(msg);
                 }
                 else if (stallMs <= 300 && wasFrozen)
                 {
                     double totalMs = (now - freezeStartTicks) * 1000.0 / Stopwatch.Frequency;
                     wasFrozen = false;
-                    AppLogger.Warn($"UI_FREEZE_END duration={totalMs:0}ms gameReady={_gameReady}");
+                    string msg = $"UI_FREEZE_END duration={totalMs:0}ms gameReady={_gameReady}";
+                    AppLogger.Warn(msg);
+                    AppLogger.Crash(msg);
                 }
             }
         });
@@ -255,7 +259,7 @@ public partial class MainWindow : Window
         SetStatus("Locating game...", "#FFD60A");
         OverlayStatus.Text = "Searching for AdventureQuest Worlds: Infinity installation...";
 
-        _gameRoot = GameLocator.FindGameRoot();
+        _gameRoot = await Task.Run(() => GameLocator.FindGameRoot());
         if (string.IsNullOrEmpty(_gameRoot))
         {
             SetStatus("Game not found", "#FF453A");
@@ -301,8 +305,8 @@ public partial class MainWindow : Window
         _pipe.Start();
 
         // Do not show GameHost yet — keep the WPF splash overlay clearly visible until EmbedGameWindowDeferred
-        int initW = Math.Max(1024, (int)Math.Min(1280, SystemParameters.WorkArea.Width * 0.9));
-        int initH = Math.Max(600, (int)Math.Min(720, SystemParameters.WorkArea.Height * 0.88));
+        int initW = Math.Max(860, (int)Math.Min(960, SystemParameters.WorkArea.Width * 0.68));
+        int initH = Math.Max(520, (int)Math.Min(560, SystemParameters.WorkArea.Height * 0.68));
 
         string exePath = GameLocator.GetExePath(_gameRoot);
         var psi = new ProcessStartInfo
@@ -315,6 +319,7 @@ public partial class MainWindow : Window
             UseShellExecute = false
         };
         psi.Environment["CODEX_PIPE"] = _pipeName;
+        psi.Environment["CODEX_CRASH_LOG"] = AppLogger.CrashLogFilePath;
         psi.Environment["SteamAppId"] = "1979810";
 
         try
@@ -346,22 +351,31 @@ public partial class MainWindow : Window
         }
 
         _gameProcess.EnableRaisingEvents = true;
-        _gameProcess.Exited += (_, _) => Dispatcher.Invoke(() =>
+        _gameProcess.Exited += (_, _) =>
         {
-            _gameHwnd = IntPtr.Zero;
-            _gameReady = false;
-            GameHost.Visibility = Visibility.Collapsed;
-            OverlayPanel.Visibility = Visibility.Visible;
-            LoadingBar.Visibility = Visibility.Collapsed;
-            LoadingHint.Visibility = Visibility.Collapsed;
-            OverlayStatus.Text = "Game closed.";
-            LoadingBar.Visibility = Visibility.Collapsed;
-            BtnLaunch.Visibility = Visibility.Visible;
-            LoadingBar.Visibility = Visibility.Collapsed;
-            LoadingHint.Visibility = Visibility.Collapsed;
-            BtnSelectFolder.Visibility = Visibility.Visible;
-            SetStatus("Game closed", "#AEAEB2");
-        });
+            int exitCode = 0;
+            try { exitCode = _gameProcess.ExitCode; } catch { }
+            if (exitCode != 0 && AppLogger.CurrentPhase != "Closing")
+            {
+                AppLogger.Crash($"UNITY_PROCESS_CRASH exitCode={exitCode} (0x{exitCode:X8}) phase={AppLogger.CurrentPhase}");
+            }
+            Dispatcher.Invoke(() =>
+            {
+                _gameHwnd = IntPtr.Zero;
+                _gameReady = false;
+                GameHost.Visibility = Visibility.Collapsed;
+                OverlayPanel.Visibility = Visibility.Visible;
+                LoadingBar.Visibility = Visibility.Collapsed;
+                LoadingHint.Visibility = Visibility.Collapsed;
+                OverlayStatus.Text = exitCode != 0 ? $"Game crashed (exit code 0x{exitCode:X8}). See crash.log." : "Game closed.";
+                LoadingBar.Visibility = Visibility.Collapsed;
+                BtnLaunch.Visibility = Visibility.Visible;
+                LoadingBar.Visibility = Visibility.Collapsed;
+                LoadingHint.Visibility = Visibility.Collapsed;
+                BtnSelectFolder.Visibility = Visibility.Visible;
+                SetStatus(exitCode != 0 ? "Game crashed" : "Game closed", exitCode != 0 ? "#FF453A" : "#AEAEB2");
+            });
+        };
 
         SetStatus("Starting Unity...", "#FFD60A");
         OverlayStatus.Text = "Starting AdventureQuest Worlds: Infinity...";
@@ -370,32 +384,43 @@ public partial class MainWindow : Window
         _ = Task.Run(async () =>
         {
             // 1. Wait until the Named Pipe connects (proves Unity finished booting and is pumping frames)
-            for (int i = 0; i < 120; i++)
+            for (int i = 0; i < 360; i++)
             {
                 if (proc.HasExited) return;
                 if (_gameReady) break;
-                await Task.Delay(150);
+                await Task.Delay(50);
             }
 
-            // 2. Wait for a responsive Unity HWND off-thread
+            // 2. Wait until Unity HWND is STABLY responsive (3 consecutive pings) so SetParent never deadlocks
             IntPtr hwnd = IntPtr.Zero;
-            for (int i = 0; i < 60; i++)
+            int stablePings = 0;
+            for (int i = 0; i < 180; i++)
             {
                 if (proc.HasExited) return;
                 proc.Refresh();
-                if (proc.MainWindowHandle != IntPtr.Zero && Win32Interop.IsWindowResponsive(proc.MainWindowHandle, 120))
+                IntPtr cand = proc.MainWindowHandle;
+                if (cand != IntPtr.Zero && Win32Interop.IsWindowResponsive(cand, 120))
                 {
-                    hwnd = proc.MainWindowHandle;
-                    break;
+                    stablePings++;
+                    if (stablePings >= 3)
+                    {
+                        hwnd = cand;
+                        break;
+                    }
+                    await Task.Delay(120);
                 }
-                await Task.Delay(150);
+                else
+                {
+                    stablePings = 0;
+                    await Task.Delay(80);
+                }
             }
 
             if (hwnd != IntPtr.Zero)
             {
                 AppLogger.SetPhase("AttachUnity");
                 AppLogger.Info($"Attaching responsive Unity HWND=0x{hwnd.ToInt64():X}");
-                Dispatcher.Invoke(() => EmbedGameWindowDeferred(hwnd));
+                await Dispatcher.InvokeAsync(() => BeginEmbedGameWindow(hwnd), System.Windows.Threading.DispatcherPriority.Normal);
             }
             else
             {
@@ -404,27 +429,62 @@ public partial class MainWindow : Window
         });
     }
 
-    private void EmbedGameWindowDeferred(IntPtr hwnd)
+    private void BeginEmbedGameWindow(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !Win32Interop.IsWindow(hwnd)) return;
         _gameHwnd = hwnd;
 
+        // 1. Expand window and reveal GameHost cleanly on the UI thread FIRST (no cross-process Win32 blocking!)
         ExpandToGameWindow();
         GameHost.Visibility = Visibility.Visible;
         OverlayPanel.Visibility = Visibility.Collapsed;
         LoadingBar.Visibility = Visibility.Collapsed;
         LoadingHint.Visibility = Visibility.Collapsed;
-        UpdateLayout();
 
-        // Strip caption/border and embed cleanly NOW that Unity's main loop is already responsive
-        int style = Win32Interop.GetWindowLong(hwnd, Win32Interop.GWL_STYLE);
-        style &= ~(Win32Interop.WS_CAPTION | Win32Interop.WS_THICKFRAME | Win32Interop.WS_MINIMIZEBOX | Win32Interop.WS_MAXIMIZEBOX | Win32Interop.WS_SYSMENU | Win32Interop.WS_BORDER);
-        style |= Win32Interop.WS_CHILD;
-        Win32Interop.SetWindowLong(hwnd, Win32Interop.GWL_STYLE, style);
-        Win32Interop.SetParent(hwnd, GamePanel.Handle);
+        // Ensure WinForms Panel handle is created on UI thread
+        IntPtr panelHandle = GamePanel.Handle;
 
-        RevealGameWindow();
-        FocusGame();
+        // 2. Wait until WPF finishes layout (so GamePanel.ClientSize has the FULL expanded size!),
+        //    then strip style + SetParent on a background thread so WPF never freezes.
+        Dispatcher.BeginInvoke(() =>
+        {
+            int w = Math.Max(1, GamePanel.ClientSize.Width);
+            int h = Math.Max(1, GamePanel.ClientSize.Height);
+
+            Task.Run(() =>
+            {
+                if (!Win32Interop.IsWindow(hwnd) || !Win32Interop.IsWindow(panelHandle)) return;
+
+                try
+                {
+                    int style = Win32Interop.GetWindowLong(hwnd, Win32Interop.GWL_STYLE);
+                    style &= ~(Win32Interop.WS_CAPTION | Win32Interop.WS_THICKFRAME | Win32Interop.WS_MINIMIZEBOX | Win32Interop.WS_MAXIMIZEBOX | Win32Interop.WS_SYSMENU | Win32Interop.WS_BORDER);
+                    style |= Win32Interop.WS_CHILD;
+                    Win32Interop.SetWindowLong(hwnd, Win32Interop.GWL_STYLE, style);
+                    Win32Interop.SetParent(hwnd, panelHandle);
+                    Win32Interop.SetWindowPos(
+                        hwnd,
+                        IntPtr.Zero,
+                        0, 0, w, h,
+                        Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_FRAMECHANGED | Win32Interop.SWP_SHOWWINDOW | Win32Interop.SWP_ASYNCWINDOWPOS);
+                    Win32Interop.PostMessage(hwnd, Win32Interop.WM_ACTIVATE, (IntPtr)Win32Interop.WA_ACTIVE, IntPtr.Zero);
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Crash("AttachUnity SetParent failed", ex);
+                }
+
+                Dispatcher.BeginInvoke(() =>
+                {
+                    RevealGameWindow();
+                    _ = Task.Delay(250).ContinueWith(_ => Dispatcher.BeginInvoke(() =>
+                    {
+                        ResizeGameWindow();
+                        FocusGame();
+                    }));
+                }, System.Windows.Threading.DispatcherPriority.Background);
+            });
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private bool _expandedToGameSize;
@@ -435,8 +495,8 @@ public partial class MainWindow : Window
         _expandedToGameSize = true;
 
         var wa = SystemParameters.WorkArea;
-        double targetW = Math.Min(1280, wa.Width * 0.92);
-        double targetH = Math.Min(760, wa.Height * 0.92);
+        double targetW = Math.Min(960, wa.Width * 0.68);
+        double targetH = Math.Min(600, wa.Height * 0.72);
 
         ToolbarRow.Height = new GridLength(38);
         TopToolbar.Visibility = Visibility.Visible;
@@ -520,7 +580,7 @@ public partial class MainWindow : Window
             // Top-right Auto Attack pill represents Auto Attack + Auto Skills + Auto Target
             ToggleAutoAtk.IsChecked = IsTrue("autoAttackSlot0");
             ToggleInfRange.IsChecked = IsTrue("infiniteRange");
-            ToggleKeepCell.IsChecked = IsTrue("keepCellOnDeath");
+            ToggleSmartMechanic.IsChecked = IsTrue("smartEvade");
             _updatingUi = false;
 
             string player = GetVal("player");
@@ -551,9 +611,11 @@ public partial class MainWindow : Window
     {
         if (_updatingUi) return;
         bool on = ToggleAutoAtk.IsChecked == true;
-        // One simple pill controls Auto Attack + Auto Skills + Auto Target together
+        // One simple pill controls Auto Attack + Auto Skills + Auto Target + Auto Move + Keep Cell on Death together
         SendSet("autoAttackSlot0", on);
         SendSet("autoSkills", on);
+        SendSet("autoMove", on);
+        SendSet("keepCellOnDeath", on);
         if (on) SendSet("autoTarget", true);
     }
 
@@ -563,10 +625,10 @@ public partial class MainWindow : Window
         SendSet("infiniteRange", ToggleInfRange.IsChecked == true);
     }
 
-    private void ToggleKeepCell_Click(object sender, RoutedEventArgs e)
+    private void ToggleSmartMechanic_Click(object sender, RoutedEventArgs e)
     {
         if (_updatingUi) return;
-        SendSet("keepCellOnDeath", ToggleKeepCell.IsChecked == true);
+        SendSet("smartEvade", ToggleSmartMechanic.IsChecked == true);
     }
 
     private void EnsureMenuWindowCreated()
@@ -706,9 +768,9 @@ public partial class MainWindow : Window
                 AddToggleRow("Filter by Monster Name", "Only target listed monsters", "targetByName");
                 AddSavedListEditor("Monster or boss name...", "targetSearchNames", "BtnCombat");
                 AddActionButton("Clear Current Target", () => _pipe?.Send("action", "clearTarget"));
+                AddActionButton("Cancel Battle", () => _pipe?.Send("action", "cancelBattle"), "#4D3335");
                 AddDivider();
                 AddSection("MOVEMENT");
-                AddToggleRow("Auto Move to Target", "Walk toward monster when out of range", "autoMove");
                 AddToggleRow("Noclip", "Walk freely through walls", "noclip");
                 break;
 

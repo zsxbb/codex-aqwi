@@ -2,6 +2,23 @@
 
 All notable changes to **Codex Infinity** will be documented in this file.
 
+## [0.3.3] - 2026-12-24
+### Added
+- **Smart Mechanic** (`SmartEvadeManager`) replacing the **Keep Cell on Death** toolbar pill to automatically evade red zones, `SafeTile` (Green) mechanics, multi-layer donuts (`WaveTile`, circular & rectangular), `AimTelegraph`, rotating/wide-sweep lasers (`BeamTile`, targeting the un-swept blind-spot angle), `MoveTile`, and incoming enemy projectiles (`MonsterBolt`).
+- **Cancel Battle** action button in `Combat → TARGETING` to stop auto-combat, cancel casts, and leave combat aggro via `Enter / Spawn`.
+- Rotating **`crash.log`** (max 100 lines) next to `CodexClient.exe` capturing WPF unhandled exceptions, UI freezes, unexpected Unity crashes (ignoring normal exit on close), and Unity `Exception`/`Assert` logs.
+- Fast patch stamp cache (`codex_patch.stamp` keyed by `ModuleVersionId`) and cached game path (`gamepath.txt`) for much faster subsequent launches.
+
+### Changed
+- Merged **Auto Move to Target** and **Keep Cell on Death** directly into the **Auto Attack** quick pill toggle and removed duplicate movement toggles from `Combat`.
+- Resized default expanded game window to a more compact proportion (`960×600`, clamped to `0.68×0.72` of work area).
+- **Smart Mechanic** always yields immediately to manual **WASD/Arrow** and **mouse** movement (`0.35s` override window).
+
+### Fixed
+- Eliminated skill-cast movement stalls while **Infinite Range** or **Smart Mechanic** is active by patching `Combat.ArmPendingCastHold`, `Combat.StartCast` (`moveBreak = false`), `Combat.HasMoveBreakCast`, and `NodeRestrict.Execute`.
+- Eliminated `[AttachUnity]` startup `"Not Responding"` deadlock by waiting for 3 consecutive responsive Unity pings, running `SetWindowLong`/`SetParent` off the UI thread after layout completes, and reading `GamePanel.ClientSize` inside `DispatcherPriority.Loaded`.
+- Moved `GameLocator.FindGameRoot()` off the UI thread during startup and removed redundant `UpdateLayout()`.
+
 ## [0.3.2] - 2026-12-23
 ### Added
 - Scrollable saved lists for **Monster/Boss Targets** (`Combat`) and **Drop/Item Filters** (`Loot`) with `Add`, per-item remove (`✕`), and `Clear All`.

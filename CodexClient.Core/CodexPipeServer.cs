@@ -177,6 +177,7 @@ public class CodexPipeServer : MonoBehaviour
 			case "autoAttackSlot0": t.autoAttackSlot0 = ParseBool(value); break;
 			case "autoSkills": t.autoSkills = ParseBool(value); break;
 			case "autoMove": t.autoMove = ParseBool(value); break;
+			case "smartEvade": t.smartEvade = ParseBool(value); break;
 			case "infiniteRange": t.infiniteRange = ParseBool(value); break;
 			case "keepCellOnDeath": t.keepCellOnDeath = ParseBool(value); break;
 			case "noclip": t.noclip = ParseBool(value); break;
@@ -202,6 +203,9 @@ public class CodexPipeServer : MonoBehaviour
 				break;
 			case "clearTarget":
 				if (Entity.mainPlayer != null) Entity.mainPlayer.target = null;
+				break;
+			case "cancelBattle":
+				t.CancelBattle();
 				break;
 			case "mapInfo":
 				if (Area.currentArea != null && Entity.mainPlayer != null && Singleton<UIChat>.Instance != null)
@@ -285,6 +289,7 @@ public class CodexPipeServer : MonoBehaviour
 			+ "\tautoAttackSlot0=" + (t.autoAttackSlot0 ? "1" : "0")
 			+ "\tautoSkills=" + (t.autoSkills ? "1" : "0")
 			+ "\tautoMove=" + (t.autoMove ? "1" : "0")
+			+ "\tsmartEvade=" + (t.smartEvade ? "1" : "0")
 			+ "\tinfiniteRange=" + (t.infiniteRange ? "1" : "0")
 			+ "\tkeepCellOnDeath=" + (t.keepCellOnDeath ? "1" : "0")
 			+ "\tnoclip=" + (t.noclip ? "1" : "0")

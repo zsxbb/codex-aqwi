@@ -30,18 +30,30 @@ internal static class GameLocator
 
         // 2. Placed directly inside game folder
         string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        if (IsValidGameRoot(baseDir)) return baseDir;
+        if (IsValidGameRoot(baseDir))
+        {
+            SaveGameRoot(baseDir);
+            return baseDir;
+        }
 
         // 3. Steam registry + all libraryfolders.vdf entries
         foreach (string steamRoot in GetSteamRoots())
         {
             string candidate = Path.Combine(steamRoot, GameSubPath);
-            if (IsValidGameRoot(candidate)) return candidate;
+            if (IsValidGameRoot(candidate))
+            {
+                SaveGameRoot(candidate);
+                return candidate;
+            }
         }
 
         // 4. Common fallback
         string fallback = @"C:\Program Files (x86)\Steam\" + GameSubPath;
-        if (IsValidGameRoot(fallback)) return fallback;
+        if (IsValidGameRoot(fallback))
+        {
+            SaveGameRoot(fallback);
+            return fallback;
+        }
 
         return null;
     }

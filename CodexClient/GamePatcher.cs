@@ -29,6 +29,30 @@ internal static class GamePatcher
             try { File.Delete(legacyDll); } catch { }
         }
 
+        string coreDest = Path.Combine(managedDir, "CodexClient.Core.dll");
+        string targetDll = Path.Combine(managedDir, "Assembly-CSharp.dll");
+        string backupDll = Path.Combine(managedDir, "Assembly-CSharp.dll.bak");
+        string stampPath = Path.Combine(managedDir, "codex_patch.stamp");
+
+        string clientVersion = Assembly.GetExecutingAssembly().ManifestModule.ModuleVersionId.ToString("N");
+        long asmLen = File.Exists(targetDll) ? new FileInfo(targetDll).Length : -1;
+        long asmTicks = File.Exists(targetDll) ? new FileInfo(targetDll).LastWriteTimeUtc.Ticks : -1;
+        string expectedStamp = $"{clientVersion}|{asmLen}|{asmTicks}";
+
+        // Fast path: skip both DLL extraction and heavy Mono.Cecil parsing when nothing changed
+        if (!forceRepatch && File.Exists(stampPath) && File.Exists(coreDest))
+        {
+            try
+            {
+                string savedStamp = File.ReadAllText(stampPath).Trim();
+                if (savedStamp == expectedStamp && EmbeddedDlls.All(d => File.Exists(Path.Combine(managedDir, d))))
+                {
+                    return "Ready (cached)";
+                }
+            }
+            catch { }
+        }
+
         // 1. Deploy all embedded DLLs
         int deployed = 0;
         foreach (string dll in EmbeddedDlls)
@@ -38,12 +62,8 @@ internal static class GamePatcher
                 deployed++;
         }
 
-        string coreDest = Path.Combine(managedDir, "CodexClient.Core.dll");
         if (!File.Exists(coreDest))
             throw new FileNotFoundException("CodexClient.Core.dll could not be extracted to Managed folder.");
-
-        string targetDll = Path.Combine(managedDir, "Assembly-CSharp.dll");
-        string backupDll = Path.Combine(managedDir, "Assembly-CSharp.dll.bak");
 
         var resolver = new DefaultAssemblyResolver();
         resolver.AddSearchDirectory(managedDir);
@@ -53,7 +73,10 @@ internal static class GamePatcher
         bool hasLegacyHook = HasHookType(targetDll, readerParams, "AutoAttackTrainer");
 
         if (hasNewHook && !forceRepatch)
+        {
+            try { File.WriteAllText(stampPath, expectedStamp); } catch { }
             return $"Patched ({deployed} DLLs synced)";
+        }
 
         string sourceToPatch;
         if (!hasNewHook && !hasLegacyHook)
@@ -124,6 +147,13 @@ internal static class GamePatcher
             assemblyCSharp.Write(tempOut);
             File.Move(tempOut, targetDll, true);
         }
+
+        try
+        {
+            var patchedFi = new FileInfo(targetDll);
+            File.WriteAllText(stampPath, $"{clientVersion}|{patchedFi.Length}|{patchedFi.LastWriteTimeUtc.Ticks}");
+        }
+        catch { }
 
         return $"Patched successfully ({deployed} DLLs deployed)";
     }

@@ -6,7 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <Version>0.3.2</Version>
+    <Version>0.3.3</Version>
     <Authors>Codex Team</Authors>
     <Product>Codex Infinity</Product>
     <Description>Standalone dark toolbar client and launcher for AdventureQuest Worlds Infinity.</Description>
