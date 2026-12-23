@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Codex Infinity — Standalone AQW Infinity Client</title>
+  <meta name="description" content="Free, open-source Windows desktop client and toolbar for AdventureQuest Worlds: Infinity. Extract and play right away — no .NET install required." />
+  <link rel="icon" href="logo_codex.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b0d0e;
+      --bg-card: #101416;
+      --border: #22292d;
+      --border-soft: #1a2024;
+      --text: #f3f6f7;
+      --muted: #98a6ad;
+      --dim: #6f7d84;
+      --teal: #0f766e;
+      --teal-hover: #115e59;
+      --teal-bright: #2dd4bf;
+      --teal-glow: rgba(45, 212, 191, 0.14);
+      --ray: rgba(45, 212, 191, 0.11);
+      --ray-ring: rgba(45, 212, 191, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      background: var(--bg);
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* Subtle geometric radial background inspired by GrimCodex */
+    .bg-rays {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      opacity: 0.9;
+      overflow: hidden;
+    }
+
+    .bg-rays svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 28px;
+    }
+
+    /* Navbar */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(11, 13, 14, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    .nav {
+      height: 68px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .nav-left,
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .nav-right {
+      justify-content: flex-end;
+    }
+
+    .nav-link {
+      font-family: 'Barlow Condensed', 'Inter', sans-serif;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--muted);
+      text-decoration: none;
+      transition: color 0.16s ease;
+    }
+
+    .nav-link:hover {
+      color: var(--text);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+    }
+
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      object-fit: cover;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 0.96;
+      font-family: 'Barlow Condensed', 'Inter', sans-serif;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      text-align: center;
+    }
+
+    .brand-top {
+      font-size: 17px;
+      color: var(--text);
+    }
+
+    .brand-sub {
+      font-size: 13px;
+      color: var(--teal-bright);
+    }
+
+    .nav-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 38px;
+      padding: 0 15px;
+      font-family: 'Barlow Condensed', 'Inter', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      text-decoration: none;
+      border-radius: 2px;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: transparent;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .nav-btn:hover {
+      border-color: var(--teal-bright);
+      background: rgba(45, 212, 191, 0.08);
+    }
+
+    .nav-btn-primary {
+      background: var(--teal);
+      border-color: var(--teal);
+      color: #ffffff;
+    }
+
+    .nav-btn-primary:hover {
+      background: var(--teal-hover);
+      border-color: var(--teal-bright);
+    }
+
+    /* Hero */
+    .hero {
+      min-height: calc(100vh - 68px);
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      align-items: center;
+      gap: 56px;
+      padding: 64px 0 80px;
+    }
+
+    h1 {
+      font-family: 'Barlow Condensed', 'Inter', sans-serif;
+      font-size: clamp(54px, 7vw, 88px);
+      font-weight: 700;
+      line-height: 0.96;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      margin-bottom: 22px;
+    }
+
+    .hero-desc {
+      max-width: 520px;
+      font-size: 17px;
+      line-height: 1.65;
+      color: var(--muted);
+      margin-bottom: 32px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 34px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 50px;
+      padding: 0 26px;
+      font-size: 14.5px;
+      font-weight: 600;
+      text-decoration: none;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: var(--teal);
+      border-color: #14b8a6;
+      color: #ffffff;
+      box-shadow: 0 8px 26px rgba(15, 118, 110, 0.32);
+    }
+
+    .btn-primary:hover {
+      background: #0d9488;
+      border-color: var(--teal-bright);
+    }
+
+    .btn-secondary {
+      background: rgba(16, 20, 22, 0.72);
+      color: var(--text);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--teal-bright);
+      background: rgba(45, 212, 191, 0.08);
+    }
+
+    /* Stats Bar */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border: 1px solid var(--border);
+      background: rgba(12, 16, 18, 0.78);
+      max-width: 560px;
+    }
+
+    .stat {
+      padding: 16px 18px;
+      border-right: 1px solid var(--border);
+    }
+
+    .stat:last-child {
+      border-right: none;
+    }
+
+    .stat-label {
+      font-size: 11.5px;
+      color: var(--dim);
+      margin-bottom: 6px;
+      letter-spacing: 0.02em;
+    }
+
+    .stat-value {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    /* Right Showcase Card */
+    .showcase {
+      border: 1px solid #14b8a6;
+      background: #090b0c;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 60px var(--teal-glow);
+      max-width: 440px;
+      width: 100%;
+      justify-self: end;
+    }
+
+    .showcase-art {
+      height: 260px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 50%, rgba(20, 184, 166, 0.12), transparent 68%);
+    }
+
+    .showcase-art img {
+      width: 148px;
+      height: 148px;
+      object-fit: contain;
+      filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55));
+    }
+
+    .showcase-bar {
+      background: var(--teal);
+      padding: 24px 26px 26px;
+      border-top: 1px solid rgba(45, 212, 191, 0.35);
+    }
+
+    .showcase-eyebrow {
+      font-family: 'Barlow Condensed', 'Inter', sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #ccfbf1;
+      margin-bottom: 6px;
+    }
+
+    .showcase-title {
+      font-family: 'Barlow Condensed', 'Inter', sans-serif;
+      font-size: 32px;
+      font-weight: 700;
+      color: #ffffff;
+      margin-bottom: 6px;
+    }
+
+    .showcase-sub {
+      font-size: 13.5px;
+      color: rgba(240, 253, 250, 0.88);
+      line-height: 1.45;
+    }
+
+    /* Compact Lower Sections */
+    section.block {
+      padding: 68px 0;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .block-title {
+      font-family: 'Barlow Condensed', 'Inter', sans-serif;
+      font-size: 38px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      margin-bottom: 10px;
+    }
+
+    .block-sub {
+      color: var(--muted);
+      font-size: 15px;
+      margin-bottom: 28px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 22px;
+    }
+
+    .card h3 {
+      font-size: 15.5px;
+      font-weight: 600;
+      color: var(--teal-bright);
+      margin-bottom: 8px;
+    }
+
+    .card p {
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .faq-list {
+      display: grid;
+      gap: 12px;
+      max-width: 780px;
+    }
+
+    details {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 16px 20px;
+    }
+
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14.5px;
+      color: var(--text);
+      list-style: none;
+    }
+
+    summary::-webkit-details-marker {
+      display: none;
+    }
+
+    summary::after {
+      content: "+";
+      float: right;
+      color: var(--teal-bright);
+      font-weight: 700;
+    }
+
+    details[open] summary::after {
+      content: "−";
+    }
+
+    details p {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.6;
+    }
+
+    footer {
+      border-top: 1px solid var(--border-soft);
+      padding: 28px 0 36px;
+      color: var(--dim);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    footer a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    footer a:hover {
+      color: var(--teal-bright);
+    }
+
+    @media (max-width: 920px) {
+      .hero {
+        grid-template-columns: 1fr;
+        padding-top: 44px;
+        gap: 36px;
+      }
+
+      .showcase {
+        justify-self: start;
+        max-width: 100%;
+      }
+
+      .grid-3 {
+        grid-template-columns: 1fr;
+      }
+
+      .stats {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .stat:nth-child(2) {
+        border-right: none;
+      }
+
+      .stat:nth-child(1),
+      .stat:nth-child(2) {
+        border-bottom: 1px solid var(--border);
+      }
+
+      .nav {
+        grid-template-columns: auto 1fr;
+      }
+
+      .nav-left {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body id="top">
+  <!-- Subtle Teal Radial Geometry -->
+  <div class="bg-rays" aria-hidden="true">
+    <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+      <g transform="translate(720 450)">
+        <circle r="150" fill="none" stroke="var(--ray-ring)" stroke-width="1" stroke-dasharray="4 6" />
+        <circle r="290" fill="none" stroke="var(--ray-ring)" stroke-width="1" />
+        <circle r="440" fill="none" stroke="var(--ray-ring)" stroke-width="1" stroke-dasharray="6 8" />
+        <circle r="600" fill="none" stroke="var(--ray-ring)" stroke-width="1" />
+        <line x1="-900" y1="0" x2="900" y2="0" stroke="var(--ray)" stroke-width="1" />
+        <line x1="0" y1="-900" x2="0" y2="900" stroke="var(--ray)" stroke-width="1" />
+        <line x1="-700" y1="-700" x2="700" y2="700" stroke="var(--ray)" stroke-width="1" />
+        <line x1="-700" y1="700" x2="700" y2="-700" stroke="var(--ray)" stroke-width="1" />
+        <line x1="-860" y1="-260" x2="860" y2="260" stroke="var(--ray)" stroke-width="1" />
+        <line x1="-860" y1="260" x2="860" y2="-260" stroke="var(--ray)" stroke-width="1" />
+        <line x1="-260" y1="-860" x2="260" y2="860" stroke="var(--ray)" stroke-width="1" />
+        <line x1="-260" y1="860" x2="260" y2="-860" stroke="var(--ray)" stroke-width="1" />
+      </g>
+    </svg>
+  </div>
+
+  <header>
+    <div class="wrap nav">
+      <nav class="nav-left">
+        <a class="nav-link" href="#features">Features</a>
+        <a class="nav-link" href="#install">Install</a>
+      </nav>
+
+      <a class="brand" href="#top">
+        <img src="logo_codex.ico" alt="Codex Infinity logo" />
+        <span class="brand-text">
+          <span class="brand-top">Codex</span>
+          <span class="brand-sub">Infinity</span>
+        </span>
+      </a>
+
+      <div class="nav-right">
+        <a class="nav-link" href="#faq">FAQ</a>
+        <a class="nav-btn" href="https://github.com/zsxbb/codex-aqwi" target="_blank" rel="noopener">GitHub</a>
+        <a class="nav-btn nav-btn-primary" id="navDownload" href="https://github.com/zsxbb/codex-aqwi/releases/latest">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <h1>Grinding without<br />The Boring</h1>
+        <p class="hero-desc">
+          A clean, open-source Windows client for AdventureQuest Worlds: Infinity with a compact iOS-style toolbar, combat automation, voice chat, and built-in auto-updates.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn btn-primary" id="heroDownload" href="https://github.com/zsxbb/codex-aqwi/releases/latest">
+            Download for Windows <span id="heroVersion">v0.3.2</span>
+          </a>
+          <a class="btn btn-secondary" href="#install">How to Install</a>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-label">Latest Version</div>
+            <div class="stat-value" id="statVersion">v0.3.2</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">System</div>
+            <div class="stat-value">Windows (64-bit)</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Runtime</div>
+            <div class="stat-value">Self-Contained</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Downloads</div>
+            <div class="stat-value" id="statDownloads">—</div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="showcase">
+        <div class="showcase-art">
+          <img src="logo_codex.ico" alt="Codex Infinity emblem" />
+        </div>
+        <div class="showcase-bar">
+          <div class="showcase-eyebrow">Free Open-Source Client</div>
+          <div class="showcase-title">Codex Infinity</div>
+          <div class="showcase-sub">Extract and play right away. No .NET install required.</div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="block" id="features">
+      <h2 class="block-title">Everything You Need in One Toolbar</h2>
+      <p class="block-sub">Built to stay out of your way while giving quick one-click control.</p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Combat &amp; Farming</h3>
+          <p>Unified Auto Attack toggle (Auto Target + Auto Attack + Auto Skills), Infinite Range, Keep Cell on Death, Auto Move, and a scrollable Monster/Boss target filter.</p>
+        </div>
+        <div class="card">
+          <h3>Loot, Maid &amp; Utilities</h3>
+          <p>Auto Loot with selectable modes and scrollable item filters, Maid follow mode, Noclip, Developer Console, and instant room information helpers.</p>
+        </div>
+        <div class="card">
+          <h3>WSS Voice &amp; Auto-Update</h3>
+          <p>Encrypted Opus voice chat over Cloudflare WebSocket (WSS), safe <code>.bak</code> game patching, SHA-256 verified updates, and clean one-click restore.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="install">
+      <h2 class="block-title">How to Install</h2>
+      <p class="block-sub">Three quick steps — no installer wizard, no extra runtime needed.</p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>1. Download</h3>
+          <p>Grab the latest <code>Codex-Infinity-vX.Y.Z-windows-x64.zip</code> from the Download button above.</p>
+        </div>
+        <div class="card">
+          <h3>2. Extract</h3>
+          <p>Unzip the archive into any folder on your Windows 10/11 (64-bit) PC.</p>
+        </div>
+        <div class="card">
+          <h3>3. Launch</h3>
+          <p>Close AQW Infinity if running, then open <code>CodexClient.exe</code>. It detects Steam, patches safely, and starts the game automatically.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="faq">
+      <h2 class="block-title">FAQ</h2>
+      <p class="block-sub">Quick answers before you start.</p>
+      <div class="faq-list">
+        <details>
+          <summary>Do I need to install .NET 8 Desktop Runtime?</summary>
+          <p>No. Release builds are self-contained and bundle the required runtime inside <code>CodexClient.exe</code>.</p>
+        </details>
+        <details>
+          <summary>How do I restore the original game files?</summary>
+          <p>Close the game, then open <strong>More → Restore Original Game DLL</strong> inside Codex Infinity. A clean <code>.bak</code> backup is always preserved before patching.</p>
+        </details>
+        <details>
+          <summary>How do updates work?</summary>
+          <p>When a newer GitHub Release is published, a blue Update button appears on the top toolbar. It downloads the release ZIP, verifies the SHA-256 checksum, replaces the executable, and restarts automatically.</p>
+        </details>
+        <details>
+          <summary>Is it free and open source?</summary>
+          <p>Yes — licensed under GNU GPL v3.0 and built automatically from public source via GitHub Actions.</p>
+        </details>
+      </div>
+    </section>
+
+    <footer>
+      <span>© 2026 Codex Infinity — Licensed under <a href="https://github.com/zsxbb/codex-aqwi/blob/main/LICENSE" target="_blank" rel="noopener">GPL-3.0</a></span>
+      <span><a href="https://github.com/zsxbb/codex-aqwi" target="_blank" rel="noopener">Source on GitHub</a> · <a href="https://github.com/zsxbb/codex-aqwi/releases" target="_blank" rel="noopener">All Releases</a></span>
+    </footer>
+  </main>
+
+  <script>
+    (async () => {
+      const api = 'https://api.github.com/repos/zsxbb/codex-aqwi/releases';
+      try {
+        const res = await fetch(api);
+        if (!res.ok) return;
+        const releases = await res.json();
+        if (!Array.isArray(releases) || releases.length === 0) return;
+
+        const latest = releases[0];
+        const tag = latest.tag_name || 'v0.3.2';
+        const zipAsset = (latest.assets || []).find(a => /\.zip$/i.test(a.name));
+        const downloadUrl = zipAsset ? zipAsset.browser_download_url : latest.html_url;
+
+        document.getElementById('heroVersion').textContent = tag;
+        document.getElementById('statVersion').textContent = tag;
+        document.getElementById('heroDownload').href = downloadUrl;
+        document.getElementById('navDownload').href = downloadUrl;
+
+        let totalDownloads = 0;
+        for (const rel of releases) {
+          for (const asset of (rel.assets || [])) {
+            totalDownloads += Number(asset.download_count || 0);
+          }
+        }
+        document.getElementById('statDownloads').textContent = totalDownloads.toLocaleString();
+      } catch {
+        // Keep fallback values when offline or rate-limited
+      }
+    })();
+  </script>
+</body>
+</html>
