@@ -2,6 +2,19 @@
 
 All notable changes to **Codex Infinity** will be documented in this file.
 
+## [0.3.1] - 2026-12-23
+### Fixed
+- Prevented WPF "Not Responding" freeze when clicking the client window during Unity startup/loading (`_gameReady` pipe guard + off-thread `SendMessageTimeout` responsiveness check).
+
+### Added
+- Indeterminate progress bar on the startup loading overlay for clearer feedback while the game launches.
+- Automated `Codex-Infinity-vX.Y.Z-windows-x64.zip` package and formatted release notes in GitHub Actions workflow.
+- Standardized `.github/workflows/workflows.md` release checklist and reusable prompt.
+
+### Changed
+- Translated all project documentation (`.md` files) to English.
+- Updated repository license to **GNU General Public License v3.0 (GPL-3.0)**.
+
 ## [0.3.0] - 2026-12-23
 ### Added
 - Standalone **Codex Client** (`CodexClient.exe`) with **iOS Dark Mode** toolbar and **SF Pro** font stack.

@@ -23,11 +23,13 @@ internal static class Win32Interop
     public const uint GW_CHILD = 5;
 
     public const int SW_SHOW = 5;
+    public const uint WM_NULL = 0x0000;
     public const uint WM_ACTIVATE = 0x0006;
     public const uint WM_SETFOCUS = 0x0007;
     public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_KEYUP = 0x0101;
     public const uint WM_CHAR = 0x0102;
+    public const uint SMTO_ABORTIFHUNG = 0x0002;
     public const int WA_ACTIVE = 1;
     public const int VK_RETURN = 0x0D;
 
@@ -73,12 +75,31 @@ internal static class Win32Interop
     [DllImport("user32.dll")]
     public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd,
+        uint Msg,
+        IntPtr wParam,
+        IntPtr lParam,
+        uint fuFlags,
+        uint uTimeout,
+        out IntPtr lpdwResult);
+
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();
+
+    public static bool IsWindowResponsive(IntPtr hWnd, uint timeoutMs = 80)
+    {
+        if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return false;
+        return SendMessageTimeout(hWnd, WM_NULL, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, timeoutMs, out _) != IntPtr.Zero;
+    }
 
     public static void FocusChildWindow(IntPtr hWnd)
     {
         if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return;
+        // Never attach input queues to a busy/loading Unity thread — prevents WPF "Not Responding"
+        if (!IsWindowResponsive(hWnd, 80)) return;
+
         // Tell Unity it is active (async, never blocks WPF UI)
         PostMessage(hWnd, WM_ACTIVATE, (IntPtr)WA_ACTIVE, IntPtr.Zero);
 

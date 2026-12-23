@@ -1,71 +1,77 @@
-# Codex Client — AdventureQuest Worlds: Infinity
+# Codex Infinity — AdventureQuest Worlds: Infinity
 
-**Codex Client** adalah launcher sekaligus toolbar client desktop bergaya **iOS Dark Mode** untuk **AdventureQuest Worlds: Infinity**. Cukup jalankan satu file portable **`CodexClient.exe`** — client otomatis mendeteksi folder game Steam, memasang payload trainer terbaru, mem-patch `Assembly-CSharp.dll` secara aman, dan menampilkan game tepat di bawah toolbar.
-
----
-
-## Fitur Utama
-
-### Toolbar Atas (Akses Cepat)
-* **Auto Attack** — Satu toggle otomatis mengaktifkan *Auto Target*, *Auto Attack*, dan *Auto Skills*.
-* **Infinite Range** — Menyerang target dari mana saja di dalam layar tanpa batas jarak.
-* **Keep Cell on Death** — Respawn langsung di cell tempat Anda gugur.
-* **Status Pill** — Menampilkan nama karakter & cell aktif secara real-time (`player • cell`).
-
-### Menu Lanjutan
-* **Combat** — Filter monster berdasarkan nama (`Filter by Monster Name`), *Clear Current Target*, *Auto Move to Target*, dan *Noclip*.
-* **Maid** — Follow & assist pemain lain (*Enable Maid*, *Maid Active*, input *Master Username*).
-* **Loot** — *Auto Loot*, pilihan mode (`None` / `Selected` / `All Drops`), dan filter nama item.
-* **Voice** — In-game **WebRTC Voice Chat** berbasis Opus (`Concentus`) dengan tombol *Connect/Disconnect*, *Mute Microphone*, *Deafen Audio*, dan kontrol volume cepat.
-* **More** — *Print Map Information in Chat*, *List Room Cells in Chat*, *Open Developer Console*, *Reset All Features*, *Open Game Folder*, *Re-Patch Game DLL*, dan *Restore Original Game DLL*.
-
-### Kemudahan & Keamanan
-* **Tanpa Key / Langsung Pakai** — Tidak ada lagi sistem aktivasi per karakter maupun menu IMGUI lama di dalam game.
-* **Deteksi Steam Lintas Drive** — Otomatis memindai Registry Steam dan `libraryfolders.vdf`.
-* **Backup Otomatis (`.bak`)** — Selalu menyimpan salinan bersih `Assembly-CSharp.dll` sebelum patching.
-* **Sinkronisasi Penutupan** — Menggunakan Win32 Job Object (`KILL_ON_JOB_CLOSE`), sehingga game otomatis ikut tertutup saat `CodexClient.exe` ditutup.
-* **Fokus Keyboard Halus** — Mendukung penuh mengetik & tombol `Enter` di dalam game maupun kolom input popup (`Escape` untuk menutup popup).
+**Codex Infinity** is a standalone **iOS Dark Mode** desktop launcher and toolbar client for **AdventureQuest Worlds: Infinity**. Just run a single portable executable — **`CodexClient.exe`** — and it automatically locates your Steam installation, deploys the latest mod payload, patches `Assembly-CSharp.dll` safely, and embeds the game directly beneath the top toolbar.
 
 ---
 
-## Struktur Repositori
+## Features
+
+### Top Toolbar (Quick Access)
+* **Auto Attack** — Single pill toggle that enables *Auto Target*, *Auto Attack*, and *Auto Skills* together.
+* **Infinite Range** — Attack targets from anywhere on screen without distance limits.
+* **Keep Cell on Death** — Respawn right where you died instead of being sent back to `Enter/Spawn`.
+* **Status Pill** — Displays your active character and current cell in real time (`player • cell`).
+* **Auto-Update Badge** — A blue **`Update vX.Y.Z`** button appears automatically when a new GitHub Release is available.
+
+### Advanced Menus
+* **Combat** — *Filter by Monster Name*, *Clear Current Target*, *Auto Move to Target*, and *Noclip*.
+* **Maid** — Follow and assist another player (*Enable Maid*, *Maid Active*, inline *Master Username*).
+* **Loot** — *Auto Loot*, segmented mode selector (`None` / `Selected` / `All Drops`), and inline item name filter.
+* **Voice** — Integrated **WebRTC Voice Chat** using the Opus codec (`Concentus`) with *Connect/Disconnect*, *Mute Microphone*, *Deafen Audio*, and quick volume presets.
+* **More** — *Check for Updates*, *Print Map Information in Chat*, *List Room Cells in Chat*, *Open Developer Console*, *Reset All Features*, *Open Game Folder*, *Open Log File*, *Re-Patch Game DLL*, and *Restore Original Game DLL*.
+
+### Convenience & Safety
+* **No Key Required** — Zero per-username activation lock and no legacy in-game IMGUI overlay.
+* **Multi-Drive Steam Detection** — Automatically scans the Steam Registry and `libraryfolders.vdf` across drives.
+* **Automatic Backups (`.bak`)** — Always backs up a clean `Assembly-CSharp.dll` before patching.
+* **Synchronized Lifecycle** — Uses a Win32 Job Object (`KILL_ON_JOB_CLOSE`) so the game exits automatically when `CodexClient.exe` closes.
+* **Smooth Keyboard Focus** — Reliable typing, `Enter`, and `Escape` handling across both the embedded game and popup inputs.
+* **Rotating Log & Crash Handling** — Writes diagnostics to `%AppData%\CodexClient\codex.log` (auto-rotated at 512 KB).
+
+---
+
+## Repository Structure
 
 ```text
-├── CodexClient.Core/   # Payload mod (.NET Standard 2.1, Harmony, Voice Chat & Named Pipe IPC)
-├── CodexClient/         # Desktop client WPF bergaya iOS Dark Mode (.NET 8 + Win32 host)
-├── Patcher/             # CLI patcher standalone (.NET 8 + Mono.Cecil)
-├── 0Harmony/            # Pustaka runtime patching Harmony
-├── Publish/             # Folder aset rilis lokal (ikon & output build diabaikan oleh Git)
-├── signaling.js         # Server signaling untuk fitur WebRTC Voice Chat
-├── setup.iss            # Skrip Inno Setup (opsional / legacy installer)
-└── PATCH_GUIDE.md       # Panduan build, update Steam patch & rencana CI/CD auto-update
+├── .github/workflows/   # GitHub Actions release workflow & developer guidelines
+├── CodexClient/         # WPF iOS Dark Mode desktop client (.NET 8 + Win32 host)
+├── CodexClient.Core/    # In-game mod payload (.NET Standard 2.1, Harmony, Voice & Named Pipe IPC)
+├── libs/                # Minimal reference DLLs for zero-secret CI builds
+├── Patcher/             # Standalone CLI patcher (.NET 8 + Mono.Cecil)
+├── 0Harmony/            # Harmony runtime patching library
+├── Publish/             # Local release assets (build outputs ignored by Git)
+├── signaling.js         # WebRTC signaling server for Voice Chat
+├── setup.iss            # Legacy Inno Setup installer script (optional)
+├── CHANGELOG.md         # Release history
+├── PATCH_GUIDE.md       # Build, game-update, and CI/CD guide
+└── SECURITY.md          # Security policy & update integrity notes
 ```
 
 ---
 
-## Cara Menggunakan (End-User)
+## Usage (End-User)
 
-### Persyaratan
-* Windows 10/11 (64-bit)
-* [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) *(jika menggunakan build framework-dependent)*
-* Game **AdventureQuest Worlds: Infinity** terpasang di Steam
+### Requirements
+* Windows 10 / 11 (64-bit)
+* [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)
+* **AdventureQuest Worlds: Infinity** installed via Steam
 
-### Menjalankan
-1. Pastikan game sedang **tertutup**.
-2. Jalankan **`CodexClient.exe`**.
-3. Client otomatis mem-patch game (bila belum/habis update Steam) dan menyematkan jendela game di bawah toolbar.
-4. Gunakan toggle cepat di kanan atas atau buka dropdown menu di kiri atas.
+### Quick Start
+1. Make sure **AdventureQuest Worlds: Infinity** is closed.
+2. Download and extract **`Codex-Infinity-vX.Y.Z-windows-x64.zip`** from [Releases](https://github.com/zsxbb/codex-aqwi/releases).
+3. Run **`CodexClient.exe`**.
+4. The client automatically patches the game (on first run or after a Steam update) and opens it beneath the toolbar.
 
-### Mengembalikan Game ke Kondisi Asli
-1. Tutup game.
-2. Buka menu **More → Restore Original Game DLL** di `CodexClient.exe`.
+### Restore Original Game
+1. Close the game.
+2. Open **More → Restore Original Game DLL** inside `CodexClient.exe`.
 
 ---
 
-## Build dari Source
+## Build from Source
 
 ```powershell
-# 1. Build payload mod
+# 1. Build mod payload
 dotnet build CodexClient.Core\CodexClient.Core.csproj -c Release --nologo -v quiet
 
 # 2. Publish single-file CodexClient.exe
@@ -74,10 +80,10 @@ dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --no-self-co
   -o Publish\CodexClient --nologo -v quiet
 ```
 
-> Catatan: `CodexClient.csproj` meng-embed seluruh 7 DLL dependensi dari `CodexClient.Core\bin\Release\netstandard2.1\`, jadi pastikan langkah 1 dijalankan sebelum langkah 2.
+> Note: `CodexClient.csproj` embeds all 7 dependency DLLs from `CodexClient.Core\bin\Release\netstandard2.1\`, so always run step 1 before step 2.
 
 ---
 
-## Disclaimer
-* Proyek ini dibuat untuk tujuan edukasi, riset modifikasi Unity/.NET, dan hiburan komunitas.
-* Gunakan fitur modifikasi secara bijak dan bertanggung jawab.
+## License & Disclaimer
+* Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE).
+* Provided for educational purposes, Unity/.NET modding research, and community utility. Use responsibly.

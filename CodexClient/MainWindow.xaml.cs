@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private string _pipeName;
     private UpdateInfo _availableUpdate;
     private bool _updatingUi;
+    private volatile bool _gameReady;
     private System.Windows.Controls.Button _activeMenuBtn;
     private readonly Dictionary<string, string> _state = new(StringComparer.OrdinalIgnoreCase);
     private readonly System.Windows.Threading.DispatcherTimer _resizeTimer;
@@ -91,10 +92,19 @@ public partial class MainWindow : Window
 
     private void FocusGame()
     {
-        if (MenuPopup.IsOpen) return;
-        if (_gameHwnd == IntPtr.Zero || !Win32Interop.IsWindow(_gameHwnd)) return;
-        Dispatcher.BeginInvoke(() => Win32Interop.FocusChildWindow(_gameHwnd),
-            System.Windows.Threading.DispatcherPriority.Background);
+        if (!_gameReady || MenuPopup.IsOpen || OverlayPanel.Visibility == Visibility.Visible) return;
+        IntPtr hwnd = _gameHwnd;
+        if (hwnd == IntPtr.Zero || !Win32Interop.IsWindow(hwnd)) return;
+        // Check responsiveness off-thread first so clicking during startup/loading never freezes WPF
+        Task.Run(() =>
+        {
+            if (!Win32Interop.IsWindowResponsive(hwnd, 80)) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_gameReady && !MenuPopup.IsOpen && _gameHwnd == hwnd)
+                    Win32Interop.FocusChildWindow(hwnd);
+            }, System.Windows.Threading.DispatcherPriority.Background);
+        });
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -156,6 +166,8 @@ public partial class MainWindow : Window
     {
         BtnLaunch.Visibility = Visibility.Collapsed;
         BtnSelectFolder.Visibility = Visibility.Collapsed;
+        LoadingBar.Visibility = Visibility.Visible;
+        _gameReady = false;
         GameHost.Visibility = Visibility.Visible;
         OverlayPanel.Visibility = Visibility.Visible;
 
@@ -184,6 +196,7 @@ public partial class MainWindow : Window
         {
             SetStatus("Patch error", "#FF453A");
             OverlayStatus.Text = "Failed to patch game:\n" + ex.Message + "\n\nMake sure the game is closed before launching.";
+            LoadingBar.Visibility = Visibility.Collapsed;
             BtnLaunch.Visibility = Visibility.Visible;
             BtnSelectFolder.Visibility = Visibility.Visible;
             return;
@@ -248,8 +261,11 @@ public partial class MainWindow : Window
         _gameProcess.Exited += (_, _) => Dispatcher.Invoke(() =>
         {
             _gameHwnd = IntPtr.Zero;
+            _gameReady = false;
             OverlayPanel.Visibility = Visibility.Visible;
+            LoadingBar.Visibility = Visibility.Collapsed;
             OverlayStatus.Text = "Game closed.";
+            LoadingBar.Visibility = Visibility.Collapsed;
             BtnLaunch.Visibility = Visibility.Visible;
             BtnSelectFolder.Visibility = Visibility.Visible;
             SetStatus("Game closed", "#AEAEB2");
@@ -274,10 +290,9 @@ public partial class MainWindow : Window
         if (childHwnd != IntPtr.Zero)
         {
             _gameHwnd = childHwnd;
-            OverlayPanel.Visibility = Visibility.Collapsed;
             ResizeGameWindow();
-            FocusGame();
-            SetStatus(_pipe?.IsConnected == true ? "Ready" : "Connecting...", _pipe?.IsConnected == true ? "#30D158" : "#FFD60A");
+            OverlayPanel.Visibility = Visibility.Collapsed;
+            SetStatus(_pipe?.IsConnected == true ? "Ready" : "Loading game...", _pipe?.IsConnected == true ? "#30D158" : "#FFD60A");
         }
         else if (!proc.HasExited)
         {
@@ -310,11 +325,18 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(() =>
         {
             if (connected)
+            {
+                _gameReady = true;
                 SetStatus("Ready", "#30D158");
+                FocusGame();
+            }
             else if (_gameProcess != null && !_gameProcess.HasExited)
                 SetStatus("Connecting...", "#FFD60A");
             else
+            {
+                _gameReady = false;
                 SetStatus("Disconnected", "#AEAEB2");
+            }
         });
     }
 
