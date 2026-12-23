@@ -18,6 +18,13 @@ internal sealed record UpdateInfo(
     string ReleasePageUrl,
     string ReleaseNotes);
 
+internal sealed record UpdateProgress(
+    int Percent,
+    long BytesReceived,
+    long TotalBytes,
+    string Stage,
+    bool IsIndeterminate = false);
+
 internal static class AutoUpdater
 {
     private const string RepoOwner = "zsxbb";
@@ -26,7 +33,7 @@ internal static class AutoUpdater
 
     private static readonly HttpClient Http = new()
     {
-        Timeout = TimeSpan.FromSeconds(30)
+        Timeout = TimeSpan.FromMinutes(5)
     };
 
     static AutoUpdater()
@@ -98,7 +105,7 @@ internal static class AutoUpdater
         return new UpdateInfo(latest, tag, downloadUrl, assetName, htmlUrl, notes);
     }
 
-    public static async Task DownloadAndApplyUpdateAsync(UpdateInfo info)
+    public static async Task DownloadAndApplyUpdateAsync(UpdateInfo info, IProgress<UpdateProgress> progress = null)
     {
         if (string.IsNullOrEmpty(info.DownloadUrl))
         {
@@ -119,17 +126,62 @@ internal static class AutoUpdater
         string tempExe = Path.Combine(Path.GetTempPath(), $"CodexClient_{info.LatestVersion}.exe");
         string tempBat = Path.Combine(Path.GetTempPath(), "codex_apply_update.cmd");
 
-        AppLogger.Info($"Downloading update {info.TagName} ({info.AssetName})");
-        byte[] data = await Http.GetByteArrayAsync(info.DownloadUrl);
-
-        if (info.AssetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        bool isZip = info.AssetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+        if (isZip)
         {
             if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
             Directory.CreateDirectory(tempRoot);
+        }
+        string downloadTarget = isZip ? Path.Combine(tempRoot, info.AssetName) : tempExe;
 
-            string tempZip = Path.Combine(tempRoot, info.AssetName);
-            await File.WriteAllBytesAsync(tempZip, data);
-            ZipFile.ExtractToDirectory(tempZip, tempRoot, overwriteFiles: true);
+        AppLogger.Info($"Downloading update {info.TagName} ({info.AssetName})");
+        progress?.Report(new UpdateProgress(0, 0, -1, "Connecting...", IsIndeterminate: true));
+
+        using (var resp = await Http.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead))
+        {
+            resp.EnsureSuccessStatusCode();
+            long totalBytes = resp.Content.Headers.ContentLength ?? -1;
+            long received = 0;
+            int lastPercent = -1;
+            var sw = Stopwatch.StartNew();
+
+            await using var src = await resp.Content.ReadAsStreamAsync();
+            await using var dst = new FileStream(downloadTarget, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+
+            byte[] buffer = new byte[81920];
+            int read;
+            while ((read = await src.ReadAsync(buffer)) > 0)
+            {
+                await dst.WriteAsync(buffer.AsMemory(0, read));
+                received += read;
+
+                if (totalBytes > 0)
+                {
+                    int pct = (int)Math.Clamp((received * 100L) / totalBytes, 0, 100);
+                    if (pct != lastPercent || sw.ElapsedMilliseconds >= 100)
+                    {
+                        lastPercent = pct;
+                        sw.Restart();
+                        progress?.Report(new UpdateProgress(pct, received, totalBytes, "Downloading..."));
+                    }
+                }
+                else if (sw.ElapsedMilliseconds >= 120)
+                {
+                    sw.Restart();
+                    progress?.Report(new UpdateProgress(0, received, -1, "Downloading...", IsIndeterminate: true));
+                }
+            }
+
+            if (totalBytes > 0)
+            {
+                progress?.Report(new UpdateProgress(100, received, totalBytes, "Downloading..."));
+            }
+        }
+
+        if (isZip)
+        {
+            progress?.Report(new UpdateProgress(100, 0, 0, "Extracting update...", IsIndeterminate: true));
+            ZipFile.ExtractToDirectory(downloadTarget, tempRoot, overwriteFiles: true);
 
             string extractedExe = Path.Combine(tempRoot, "CodexClient.exe");
             string extractedSha = Path.Combine(tempRoot, "CodexClient.exe.sha256");
@@ -139,6 +191,7 @@ internal static class AutoUpdater
 
             if (File.Exists(extractedSha))
             {
+                progress?.Report(new UpdateProgress(100, 0, 0, "Verifying SHA-256 checksum...", IsIndeterminate: true));
                 string expectedLine = (await File.ReadAllTextAsync(extractedSha)).Trim();
                 string expectedHash = expectedLine.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)[0].ToLowerInvariant();
                 byte[] exeBytes = await File.ReadAllBytesAsync(extractedExe);
@@ -155,10 +208,8 @@ internal static class AutoUpdater
             File.Copy(extractedExe, tempExe, overwrite: true);
             try { Directory.Delete(tempRoot, true); } catch { }
         }
-        else
-        {
-            await File.WriteAllBytesAsync(tempExe, data);
-        }
+
+        progress?.Report(new UpdateProgress(100, 0, 0, "Applying update & restarting...", IsIndeterminate: true));
 
         int pid = Environment.ProcessId;
         string script =

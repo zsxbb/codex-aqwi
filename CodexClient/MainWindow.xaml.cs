@@ -229,15 +229,108 @@ public partial class MainWindow : Window
             MessageBoxImage.Information);
         if (result != MessageBoxResult.Yes) return;
 
+        var stageText = new TextBlock
+        {
+            Text = "Connecting...",
+            Foreground = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F2F2F7")),
+            FontSize = 13,
+            FontWeight = FontWeights.Medium,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        var bar = new System.Windows.Controls.ProgressBar
+        {
+            Height = 8,
+            Minimum = 0,
+            Maximum = 100,
+            IsIndeterminate = true,
+            Background = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3A3A3C")),
+            Foreground = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#30D158")),
+            BorderThickness = new Thickness(0)
+        };
+        var detailText = new TextBlock
+        {
+            Text = "Preparing download...",
+            Foreground = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#AEAEB2")),
+            FontSize = 11.5,
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+        var progressWin = new Window
+        {
+            Title = $"Updating to {info.TagName}",
+            Owner = this,
+            Width = 360,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            WindowStyle = WindowStyle.None,
+            AllowsTransparency = true,
+            Background = System.Windows.Media.Brushes.Transparent,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            Content = new Border
+            {
+                Background = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#242426")),
+                BorderBrush = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#44444A")),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(18, 16, 18, 16),
+                Child = new StackPanel
+                {
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = $"Updating Codex Infinity {info.TagName}",
+                            Foreground = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F2F2F7")),
+                            FontSize = 14,
+                            FontWeight = FontWeights.SemiBold,
+                            Margin = new Thickness(0, 0, 0, 6)
+                        },
+                        stageText,
+                        bar,
+                        detailText
+                    }
+                }
+            }
+        };
+
+        var progress = new Progress<UpdateProgress>(p =>
+        {
+            stageText.Text = p.Stage;
+            bar.IsIndeterminate = p.IsIndeterminate;
+            if (!p.IsIndeterminate)
+            {
+                bar.Value = p.Percent;
+                BtnUpdate.Content = $"Downloading {p.Percent}%";
+            }
+            if (p.TotalBytes > 0)
+            {
+                double recMb = p.BytesReceived / (1024.0 * 1024.0);
+                double totMb = p.TotalBytes / (1024.0 * 1024.0);
+                detailText.Text = $"{recMb:F1} MB / {totMb:F1} MB • {p.Percent}%";
+            }
+            else if (p.BytesReceived > 0)
+            {
+                double recMb = p.BytesReceived / (1024.0 * 1024.0);
+                detailText.Text = $"{recMb:F1} MB downloaded";
+            }
+            else
+            {
+                detailText.Text = "Please wait...";
+            }
+        });
+
         try
         {
             BtnUpdate.IsEnabled = false;
-            BtnUpdate.Content = "Downloading...";
-            await AutoUpdater.DownloadAndApplyUpdateAsync(info);
+            BtnUpdate.Content = "Downloading 0%";
+            progressWin.Show();
+            await AutoUpdater.DownloadAndApplyUpdateAsync(info, progress);
+            progressWin.Close();
             Close();
         }
         catch (Exception ex)
         {
+            progressWin.Close();
             BtnUpdate.IsEnabled = true;
             BtnUpdate.Content = $"Update v{info.LatestVersion}";
             System.Windows.MessageBox.Show("Update failed:\n" + ex.Message, "Codex Infinity");

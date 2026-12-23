@@ -8,6 +8,7 @@ All notable changes to **Codex Infinity** will be documented in this file.
 - **Cancel Battle** action button in `Combat → TARGETING` to stop auto-combat, cancel casts, and leave combat aggro via `Enter / Spawn`.
 - Rotating **`crash.log`** (max 100 lines) next to `CodexClient.exe` capturing WPF unhandled exceptions, UI freezes, unexpected Unity crashes (ignoring normal exit on close), and Unity `Exception`/`Assert` logs.
 - Fast patch stamp cache (`codex_patch.stamp` keyed by `ModuleVersionId`) and cached game path (`gamepath.txt`) for much faster subsequent launches.
+- Streaming download **progress bar** dialog (dark mode, MB/MB + percentage + extraction/SHA-256 stages) inside the in-app `AutoUpdater`.
 
 ### Changed
 - Merged **Auto Move to Target** and **Keep Cell on Death** directly into the **Auto Attack** quick pill toggle and removed duplicate movement toggles from `Combat`.
