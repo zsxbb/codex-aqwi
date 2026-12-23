@@ -53,8 +53,8 @@
 
 ### Requirements
 * Windows 10 / 11 (64-bit)
-* [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)
 * **AdventureQuest Worlds: Infinity** installed via Steam
+* *(No separate .NET runtime install required — release builds are self-contained.)*
 
 ### Quick Start
 1. Make sure **AdventureQuest Worlds: Infinity** is closed.
@@ -74,9 +74,10 @@
 # 1. Build mod payload
 dotnet build CodexClient.Core\CodexClient.Core.csproj -c Release --nologo -v quiet
 
-# 2. Publish single-file CodexClient.exe
-dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --no-self-contained `
+# 2. Publish self-contained single-file CodexClient.exe
+dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true `
   -o Publish\CodexClient --nologo -v quiet
 ```
 

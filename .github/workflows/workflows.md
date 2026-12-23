@@ -23,8 +23,9 @@ Standard checklist for every **Codex Infinity** version update, build verificati
 ```powershell
 Remove-Item "CodexClient.Core\Config.g.cs" -Force -ErrorAction SilentlyContinue
 dotnet build CodexClient.Core\CodexClient.Core.csproj -c Release --nologo -v quiet
-dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --no-self-contained `
+dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true `
   -o Publish\CodexClient --nologo -v quiet
 ```
 

@@ -10,6 +10,7 @@ All notable changes to **Codex Infinity** will be documented in this file.
 - Last-50-line rotating diagnostic log (`%AppData%\CodexClient\codex.log`) with UI freeze tracking.
 
 ### Changed
+- Release builds are now **self-contained** (includes .NET 8 Desktop Runtime with single-file compression — no separate runtime install needed).
 - Migrated Voice Chat transport from raw TCP/UDP port `3000` to single **WSS** WebSocket (`wss://voiceinfinity.sakib.my.id`, port `443` behind Cloudflare Proxy) with `room_peers`/`offline` handling and auto-reconnect backoff.
 - Compacted **iOS Dark Mode** toolbar and popover dimensions (`38px` bar, `32×18` switches, `30px` inputs) and increased OFF-state pill toggle contrast (`#5C5C66` track with `#787884` border).
 - Replaced WPF `<Popup>` with a single reused owned borderless `Window` (`Show()`/`Hide()`).

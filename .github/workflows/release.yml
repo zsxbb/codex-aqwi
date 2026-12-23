@@ -45,12 +45,13 @@ jobs:
       - name: Build CodexClient.Core
         run: dotnet build CodexClient.Core\CodexClient.Core.csproj -c Release -p:Version=${{ steps.meta.outputs.version }} --nologo -v minimal
 
-      - name: Publish CodexClient.exe
+      - name: Publish CodexClient.exe (self-contained, includes .NET 8 Desktop Runtime)
         run: |
-          dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --no-self-contained `
+          dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --self-contained true `
             -p:Version=${{ steps.meta.outputs.version }} `
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
             -o dist --nologo -v minimal
 
       - name: Generate SHA-256 checksum and Windows .zip package
@@ -76,8 +77,8 @@ jobs:
           Requirements
           ------------
           - Windows 10 / 11 (64-bit)
-          - .NET 8 Desktop Runtime: https://dotnet.microsoft.com/download/dotnet/8.0
           - AdventureQuest Worlds: Infinity installed via Steam
+          - No extra .NET install required (self-contained build)
 
           How to Use
           ----------
@@ -115,7 +116,7 @@ jobs:
           $notes = @"
           ## Codex Infinity $tag — Windows (x64)
 
-          **Requirements:** Windows 10/11 (64-bit) • [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) • AdventureQuest Worlds: Infinity (Steam)
+          **Requirements:** Windows 10/11 (64-bit) • AdventureQuest Worlds: Infinity (Steam) • *Self-contained (no .NET install required)*
 
           ### Download
           Download **``$zipName``** below — contains ``CodexClient.exe``, ``README.txt``, and ``CodexClient.exe.sha256``.
