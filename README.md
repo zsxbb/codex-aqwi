@@ -1,6 +1,6 @@
 # Codex Infinity — AdventureQuest Worlds: Infinity
 
-**Codex Infinity** is a standalone **iOS Dark Mode** desktop launcher and toolbar client for **AdventureQuest Worlds: Infinity**. Just run a single portable executable — **`CodexClient.exe`** — and it automatically locates your Steam installation, deploys the latest mod payload, patches `Assembly-CSharp.dll` safely, and embeds the game directly beneath the top toolbar.
+**Codex Infinity** is a standalone dark desktop launcher and toolbar client for **AdventureQuest Worlds: Infinity**. Just run a single portable executable — **`CodexClient.exe`** — and it automatically locates your Steam installation, deploys the latest mod payload, patches `Assembly-CSharp.dll` safely, and embeds the game directly beneath the top toolbar.
 
 ---
 
@@ -34,7 +34,7 @@
 
 ```text
 ├── .github/workflows/   # GitHub Actions release workflow & developer guidelines
-├── CodexClient/         # WPF iOS Dark Mode desktop client (.NET 8 + Win32 host)
+├── CodexClient/         # WPF dark desktop client (.NET 8 + Win32 host)
 ├── CodexClient.Core/    # In-game mod payload (.NET Standard 2.1, Harmony, Voice & Named Pipe IPC)
 ├── libs/                # Minimal reference DLLs for zero-secret CI builds
 ├── Patcher/             # Standalone CLI patcher (.NET 8 + Mono.Cecil)

@@ -9,7 +9,7 @@
     <Version>0.3.2</Version>
     <Authors>Codex Team</Authors>
     <Product>Codex Infinity</Product>
-    <Description>Standalone iOS-style toolbar client and launcher for AdventureQuest Worlds Infinity.</Description>
+    <Description>Standalone dark toolbar client and launcher for AdventureQuest Worlds Infinity.</Description>
     <ApplicationIcon>..\Patcher\logo_codex.ico</ApplicationIcon>
   </PropertyGroup>
 
