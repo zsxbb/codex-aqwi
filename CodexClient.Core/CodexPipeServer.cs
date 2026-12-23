@@ -292,6 +292,9 @@ public class CodexPipeServer : MonoBehaviour
 			+ "\tlootMode=" + t.lootMode
 			+ "\tmaidEnabled=" + (t.maidEnabled ? "1" : "0")
 			+ "\tmaidActive=" + (t.maidActive ? "1" : "0")
+			+ "\ttargetSearchNames=" + SafeField(t.targetSearchNames)
+			+ "\tlootSearchNames=" + SafeField(t.lootSearchNames)
+			+ "\tmaidTargetUsername=" + SafeField(t.maidTargetUsername)
 			+ "\tshowMenu=" + (t.showMenu ? "1" : "0")
 			+ "\tplayer=" + player
 			+ "\tcell=" + cell

@@ -58,6 +58,9 @@ internal static class Win32Interop
     public static extern bool IsWindow(IntPtr hWnd);
 
     [DllImport("user32.dll")]
+    public static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
+
+    [DllImport("user32.dll")]
     public static extern IntPtr SetFocus(IntPtr hWnd);
 
     [DllImport("user32.dll")]
@@ -133,7 +136,7 @@ internal static class Win32Interop
         {
             if (gameThread != 0 && gameThread != myThread)
                 attached = AttachThreadInput(myThread, gameThread, true);
-            SetForegroundWindow(popupHwnd);
+            // Do NOT call SetForegroundWindow(popupHwnd) — it deactivates MainWindow and closes StaysOpen=False Popups!
             SetFocus(popupHwnd);
         }
         finally
@@ -143,10 +146,35 @@ internal static class Win32Interop
         }
     }
 
+    [DllImport("user32.dll")]
+    public static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
+    private const uint MAPVK_VK_TO_VSC = 0;
+
+    public static void RestoreGameFocus(IntPtr mainWindowHwnd, IntPtr gameHwnd)
+    {
+        if (gameHwnd == IntPtr.Zero || !IsWindow(gameHwnd)) return;
+        if (!IsWindowResponsive(gameHwnd, 80)) return;
+        // Do NOT call SetForegroundWindow(mainWindowHwnd) here — it re-fires MainWindow.Activated in an infinite flicker loop.
+        FocusChildWindow(gameHwnd);
+    }
+
     public static void ForwardKeyToWindow(IntPtr hWnd, int vkCode, bool isKeyUp)
     {
         if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return;
-        PostMessage(hWnd, isKeyUp ? WM_KEYUP : WM_KEYDOWN, (IntPtr)vkCode, IntPtr.Zero);
+        uint scanCode = MapVirtualKey((uint)vkCode, MAPVK_VK_TO_VSC);
+        uint lParam = 1u | (scanCode << 16);
+        if (isKeyUp)
+        {
+            lParam |= 0xC0000000u; // previous state=1, transition state=1
+            PostMessage(hWnd, WM_KEYUP, (IntPtr)vkCode, (IntPtr)unchecked((int)lParam));
+        }
+        else
+        {
+            PostMessage(hWnd, WM_KEYDOWN, (IntPtr)vkCode, (IntPtr)unchecked((int)lParam));
+            if (vkCode == VK_RETURN)
+                PostMessage(hWnd, WM_CHAR, (IntPtr)VK_RETURN, (IntPtr)unchecked((int)lParam));
+        }
     }
 
     // Job Object ensures AQW Infinity closes automatically whenever CodexClient exits (even on crash/kill).

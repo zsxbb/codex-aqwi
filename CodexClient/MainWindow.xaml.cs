@@ -23,7 +23,14 @@ public partial class MainWindow : Window
     private UpdateInfo _availableUpdate;
     private bool _updatingUi;
     private volatile bool _gameReady;
+    private long _lastUiHeartbeatTicks = Stopwatch.GetTimestamp();
+    private long _lastFocusMs;
+    private bool _trackerRunning;
+    private System.Windows.Threading.DispatcherTimer _heartbeatTimer;
     private System.Windows.Controls.Button _activeMenuBtn;
+    private Window _menuWindow;
+    private StackPanel _menuContent;
+    private long _menuClosedAtMs;
     private readonly Dictionary<string, string> _state = new(StringComparer.OrdinalIgnoreCase);
     private readonly System.Windows.Threading.DispatcherTimer _resizeTimer;
 
@@ -45,20 +52,72 @@ public partial class MainWindow : Window
             _resizeTimer.Stop();
             _resizeTimer.Start();
         };
-        GamePanel.MouseDown += (_, _) => FocusGame();
+        GamePanel.MouseDown += (_, _) =>
+        {
+            CloseMenu();
+            FocusGame();
+        };
         GamePanel.GotFocus += (_, _) => FocusGame();
-        Activated += (_, _) => FocusGame();
+        LocationChanged += (_, _) => CloseMenu();
+        SizeChanged += (_, _) => CloseMenu();
+        Activated += (_, _) =>
+        {
+            AppLogger.Info("Window Activated");
+            NotifyGameActive();
+        };
         PreviewKeyDown += MainWindow_PreviewKeyDown;
         PreviewKeyUp += MainWindow_PreviewKeyUp;
+
+        StartUiFreezeTracker();
+    }
+
+    private void StartUiFreezeTracker()
+    {
+        _trackerRunning = true;
+        _heartbeatTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(150)
+        };
+        _heartbeatTimer.Tick += (_, _) =>
+        {
+            System.Threading.Interlocked.Exchange(ref _lastUiHeartbeatTicks, Stopwatch.GetTimestamp());
+        };
+        _heartbeatTimer.Start();
+
+        Task.Run(async () =>
+        {
+            bool wasFrozen = false;
+            long freezeStartTicks = 0;
+            while (_trackerRunning)
+            {
+                await Task.Delay(200);
+                long now = Stopwatch.GetTimestamp();
+                long last = System.Threading.Interlocked.Read(ref _lastUiHeartbeatTicks);
+                double stallMs = (now - last) * 1000.0 / Stopwatch.Frequency;
+
+                if (stallMs > 600 && !wasFrozen)
+                {
+                    wasFrozen = true;
+                    freezeStartTicks = last;
+                    AppLogger.Warn($"UI_FREEZE_START stall={stallMs:0}ms gameReady={_gameReady} hwnd={_gameHwnd}");
+                }
+                else if (stallMs <= 300 && wasFrozen)
+                {
+                    double totalMs = (now - freezeStartTicks) * 1000.0 / Stopwatch.Frequency;
+                    wasFrozen = false;
+                    AppLogger.Warn($"UI_FREEZE_END duration={totalMs:0}ms gameReady={_gameReady}");
+                }
+            }
+        });
     }
 
     private void MainWindow_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (MenuPopup.IsOpen)
+        if (IsMenuOpen)
         {
             if (e.Key == Key.Escape)
             {
-                MenuPopup.IsOpen = false;
+                CloseMenu();
                 e.Handled = true;
             }
             return;
@@ -78,7 +137,7 @@ public partial class MainWindow : Window
 
     private void MainWindow_PreviewKeyUp(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (MenuPopup.IsOpen) return;
+        if (IsMenuOpen) return;
         if (_gameHwnd == IntPtr.Zero || !Win32Interop.IsWindow(_gameHwnd)) return;
 
         int vk = KeyInterop.VirtualKeyFromKey(e.Key == Key.System ? e.SystemKey : e.Key);
@@ -90,20 +149,39 @@ public partial class MainWindow : Window
         }
     }
 
-    private void FocusGame()
+    private bool IsMenuOpen => _menuWindow != null && _menuWindow.IsVisible;
+
+    private StackPanel MenuPopupContent => _menuContent;
+
+    private void NotifyGameActive()
     {
-        if (!_gameReady || MenuPopup.IsOpen || OverlayPanel.Visibility == Visibility.Visible) return;
+        if (!_gameReady || IsMenuOpen || WindowState == WindowState.Minimized || OverlayPanel.Visibility == Visibility.Visible) return;
         IntPtr hwnd = _gameHwnd;
         if (hwnd == IntPtr.Zero || !Win32Interop.IsWindow(hwnd)) return;
-        // Check responsiveness off-thread first so clicking during startup/loading never freezes WPF
+        // Async PostMessage only — never blocks WPF UI thread with AttachThreadInput on Window.Activated
+        Win32Interop.PostMessage(hwnd, Win32Interop.WM_ACTIVATE, (IntPtr)Win32Interop.WA_ACTIVE, IntPtr.Zero);
+    }
+
+    private void FocusGame()
+    {
+        if (!_gameReady || IsMenuOpen || OverlayPanel.Visibility == Visibility.Visible) return;
+        long nowMs = Environment.TickCount64;
+        if (nowMs - _lastFocusMs < 250) return;
+        _lastFocusMs = nowMs;
+
+        IntPtr hwnd = _gameHwnd;
+        if (hwnd == IntPtr.Zero || !Win32Interop.IsWindow(hwnd)) return;
+        IntPtr mainHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        // Clear WPF logical focus so closed menus never keep keyboard capture
+        Keyboard.ClearFocus();
         Task.Run(() =>
         {
             if (!Win32Interop.IsWindowResponsive(hwnd, 80)) return;
             Dispatcher.BeginInvoke(() =>
             {
-                if (_gameReady && !MenuPopup.IsOpen && _gameHwnd == hwnd)
-                    Win32Interop.FocusChildWindow(hwnd);
-            }, System.Windows.Threading.DispatcherPriority.Background);
+                if (_gameReady && !IsMenuOpen && _gameHwnd == hwnd)
+                    Win32Interop.RestoreGameFocus(mainHwnd, hwnd);
+            }, System.Windows.Threading.DispatcherPriority.Input);
         });
     }
 
@@ -167,10 +245,13 @@ public partial class MainWindow : Window
         BtnLaunch.Visibility = Visibility.Collapsed;
         BtnSelectFolder.Visibility = Visibility.Collapsed;
         LoadingBar.Visibility = Visibility.Visible;
+        LoadingHint.Visibility = Visibility.Visible;
         _gameReady = false;
-        GameHost.Visibility = Visibility.Visible;
+        // Keep GameHost Collapsed during startup so WindowsFormsHost airspace never hides OverlayPanel
+        GameHost.Visibility = Visibility.Collapsed;
         OverlayPanel.Visibility = Visibility.Visible;
 
+        AppLogger.SetPhase("LocateGame");
         SetStatus("Locating game...", "#FFD60A");
         OverlayStatus.Text = "Searching for AdventureQuest Worlds: Infinity installation...";
 
@@ -179,11 +260,14 @@ public partial class MainWindow : Window
         {
             SetStatus("Game not found", "#FF453A");
             OverlayStatus.Text = "Could not locate AdventureQuest Worlds: Infinity automatically.\nPlease select the folder containing AdventureQuest Worlds Infinity.exe.";
+            LoadingBar.Visibility = Visibility.Collapsed;
+            LoadingHint.Visibility = Visibility.Collapsed;
             BtnSelectFolder.Visibility = Visibility.Visible;
             return;
         }
 
         _managedDir = GameLocator.GetManagedDir(_gameRoot);
+        AppLogger.SetPhase("PatchGame");
         SetStatus("Patching...", "#FFD60A");
         OverlayStatus.Text = "Deploying Codex DLLs and verifying Assembly-CSharp.dll...";
 
@@ -198,6 +282,8 @@ public partial class MainWindow : Window
             OverlayStatus.Text = "Failed to patch game:\n" + ex.Message + "\n\nMake sure the game is closed before launching.";
             LoadingBar.Visibility = Visibility.Collapsed;
             BtnLaunch.Visibility = Visibility.Visible;
+            LoadingBar.Visibility = Visibility.Collapsed;
+            LoadingHint.Visibility = Visibility.Collapsed;
             BtnSelectFolder.Visibility = Visibility.Visible;
             return;
         }
@@ -214,18 +300,18 @@ public partial class MainWindow : Window
         _pipe.StateReceived += OnPipeStateReceived;
         _pipe.Start();
 
-        GameHost.Visibility = Visibility.Visible;
-        UpdateLayout();
-        IntPtr panelHandle = GamePanel.Handle;
-        int initW = Math.Max(800, GamePanel.ClientSize.Width);
-        int initH = Math.Max(480, GamePanel.ClientSize.Height);
+        // Do not show GameHost yet — keep the WPF splash overlay clearly visible until EmbedGameWindowDeferred
+        int initW = Math.Max(1024, (int)Math.Min(1280, SystemParameters.WorkArea.Width * 0.9));
+        int initH = Math.Max(600, (int)Math.Min(720, SystemParameters.WorkArea.Height * 0.88));
 
         string exePath = GameLocator.GetExePath(_gameRoot);
         var psi = new ProcessStartInfo
         {
             FileName = exePath,
             WorkingDirectory = _gameRoot,
-            Arguments = $"-parentHWND {panelHandle.ToInt64()} -screen-fullscreen 0 -screen-width {initW} -screen-height {initH} -popupwindow",
+            // Do NOT pass -parentHWND at boot: Windows merges cross-process input queues during Unity's boot freeze.
+            // Launch normally, then reparent cleanly once the Named Pipe connects and Unity's main loop is responsive.
+            Arguments = $"-screen-fullscreen 0 -screen-width {initW} -screen-height {initH} -popupwindow",
             UseShellExecute = false
         };
         psi.Environment["CODEX_PIPE"] = _pipeName;
@@ -233,7 +319,9 @@ public partial class MainWindow : Window
 
         try
         {
+            AppLogger.SetPhase("LaunchUnity");
             _gameProcess = Process.Start(psi);
+            AppLogger.Info($"Unity started PID={_gameProcess?.Id}");
             if (_gameProcess != null)
             {
                 if (_gameJob == IntPtr.Zero)
@@ -262,11 +350,15 @@ public partial class MainWindow : Window
         {
             _gameHwnd = IntPtr.Zero;
             _gameReady = false;
+            GameHost.Visibility = Visibility.Collapsed;
             OverlayPanel.Visibility = Visibility.Visible;
             LoadingBar.Visibility = Visibility.Collapsed;
+            LoadingHint.Visibility = Visibility.Collapsed;
             OverlayStatus.Text = "Game closed.";
             LoadingBar.Visibility = Visibility.Collapsed;
             BtnLaunch.Visibility = Visibility.Visible;
+            LoadingBar.Visibility = Visibility.Collapsed;
+            LoadingHint.Visibility = Visibility.Collapsed;
             BtnSelectFolder.Visibility = Visibility.Visible;
             SetStatus("Game closed", "#AEAEB2");
         });
@@ -275,30 +367,99 @@ public partial class MainWindow : Window
         OverlayStatus.Text = "Starting AdventureQuest Worlds: Infinity...";
 
         var proc = _gameProcess;
-        IntPtr childHwnd = await Task.Run(async () =>
+        _ = Task.Run(async () =>
         {
-            for (int i = 0; i < 150; i++)
+            // 1. Wait until the Named Pipe connects (proves Unity finished booting and is pumping frames)
+            for (int i = 0; i < 120; i++)
             {
-                if (proc.HasExited) return IntPtr.Zero;
-                IntPtr child = Win32Interop.GetWindow(panelHandle, Win32Interop.GW_CHILD);
-                if (child != IntPtr.Zero) return child;
-                await Task.Delay(200);
+                if (proc.HasExited) return;
+                if (_gameReady) break;
+                await Task.Delay(150);
             }
-            return IntPtr.Zero;
-        });
 
-        if (childHwnd != IntPtr.Zero)
-        {
-            _gameHwnd = childHwnd;
-            ResizeGameWindow();
-            OverlayPanel.Visibility = Visibility.Collapsed;
-            SetStatus(_pipe?.IsConnected == true ? "Ready" : "Loading game...", _pipe?.IsConnected == true ? "#30D158" : "#FFD60A");
-        }
-        else if (!proc.HasExited)
-        {
-            OverlayPanel.Visibility = Visibility.Collapsed;
-            SetStatus("Connecting...", "#FFD60A");
-        }
+            // 2. Wait for a responsive Unity HWND off-thread
+            IntPtr hwnd = IntPtr.Zero;
+            for (int i = 0; i < 60; i++)
+            {
+                if (proc.HasExited) return;
+                proc.Refresh();
+                if (proc.MainWindowHandle != IntPtr.Zero && Win32Interop.IsWindowResponsive(proc.MainWindowHandle, 120))
+                {
+                    hwnd = proc.MainWindowHandle;
+                    break;
+                }
+                await Task.Delay(150);
+            }
+
+            if (hwnd != IntPtr.Zero)
+            {
+                AppLogger.SetPhase("AttachUnity");
+                AppLogger.Info($"Attaching responsive Unity HWND=0x{hwnd.ToInt64():X}");
+                Dispatcher.Invoke(() => EmbedGameWindowDeferred(hwnd));
+            }
+            else
+            {
+                AppLogger.Warn("Timed out waiting for responsive Unity HWND.");
+            }
+        });
+    }
+
+    private void EmbedGameWindowDeferred(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !Win32Interop.IsWindow(hwnd)) return;
+        _gameHwnd = hwnd;
+
+        ExpandToGameWindow();
+        GameHost.Visibility = Visibility.Visible;
+        OverlayPanel.Visibility = Visibility.Collapsed;
+        LoadingBar.Visibility = Visibility.Collapsed;
+        LoadingHint.Visibility = Visibility.Collapsed;
+        UpdateLayout();
+
+        // Strip caption/border and embed cleanly NOW that Unity's main loop is already responsive
+        int style = Win32Interop.GetWindowLong(hwnd, Win32Interop.GWL_STYLE);
+        style &= ~(Win32Interop.WS_CAPTION | Win32Interop.WS_THICKFRAME | Win32Interop.WS_MINIMIZEBOX | Win32Interop.WS_MAXIMIZEBOX | Win32Interop.WS_SYSMENU | Win32Interop.WS_BORDER);
+        style |= Win32Interop.WS_CHILD;
+        Win32Interop.SetWindowLong(hwnd, Win32Interop.GWL_STYLE, style);
+        Win32Interop.SetParent(hwnd, GamePanel.Handle);
+
+        RevealGameWindow();
+        FocusGame();
+    }
+
+    private bool _expandedToGameSize;
+
+    private void ExpandToGameWindow()
+    {
+        if (_expandedToGameSize) return;
+        _expandedToGameSize = true;
+
+        var wa = SystemParameters.WorkArea;
+        double targetW = Math.Min(1280, wa.Width * 0.92);
+        double targetH = Math.Min(760, wa.Height * 0.92);
+
+        ToolbarRow.Height = new GridLength(38);
+        TopToolbar.Visibility = Visibility.Visible;
+        MinWidth = 860;
+        MinHeight = 520;
+        ResizeMode = ResizeMode.CanResize;
+        Width = targetW;
+        Height = targetH;
+        Left = wa.Left + (wa.Width - targetW) / 2.0;
+        Top = wa.Top + (wa.Height - targetH) / 2.0;
+        UpdateLayout();
+    }
+
+    private void RevealGameWindow()
+    {
+        AppLogger.SetPhase("GameReady");
+        AppLogger.Info($"RevealGameWindow hwnd=0x{_gameHwnd.ToInt64():X} pipeConnected={_pipe?.IsConnected}");
+        ExpandToGameWindow();
+        OverlayPanel.Visibility = Visibility.Collapsed;
+        LoadingBar.Visibility = Visibility.Collapsed;
+        LoadingHint.Visibility = Visibility.Collapsed;
+        ResizeGameWindow();
+        SetStatus(_pipe?.IsConnected == true ? "Ready" : "Connecting...", _pipe?.IsConnected == true ? "#30D158" : "#FFD60A");
     }
 
     private void ResizeGameWindow()
@@ -327,8 +488,16 @@ public partial class MainWindow : Window
             if (connected)
             {
                 _gameReady = true;
-                SetStatus("Ready", "#30D158");
-                FocusGame();
+                AppLogger.Info("Pipe connected");
+                if (_gameHwnd != IntPtr.Zero)
+                {
+                    RevealGameWindow();
+                    FocusGame();
+                }
+                else
+                {
+                    SetStatus("Attaching...", "#FFD60A");
+                }
             }
             else if (_gameProcess != null && !_gameProcess.HasExited)
                 SetStatus("Connecting...", "#FFD60A");
@@ -400,37 +569,131 @@ public partial class MainWindow : Window
         SendSet("keepCellOnDeath", ToggleKeepCell.IsChecked == true);
     }
 
+    private void EnsureMenuWindowCreated()
+    {
+        if (_menuWindow != null) return;
+
+        _menuContent = new StackPanel();
+        var card = new Border
+        {
+            Background = (SolidColorBrush)FindResource("CardBg"),
+            BorderBrush = (SolidColorBrush)FindResource("CardBorder"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(11),
+            MinWidth = 248,
+            MaxWidth = 285,
+            Margin = new Thickness(10, 4, 10, 12),
+            Child = _menuContent,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 18,
+                ShadowDepth = 4,
+                Opacity = 0.45,
+                Color = System.Windows.Media.Colors.Black
+            }
+        };
+
+        var win = new Window
+        {
+            Owner = this,
+            WindowStyle = WindowStyle.None,
+            AllowsTransparency = true,
+            Background = System.Windows.Media.Brushes.Transparent,
+            ShowInTaskbar = false,
+            ShowActivated = true,
+            ResizeMode = ResizeMode.NoResize,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            FontFamily = (System.Windows.Media.FontFamily)FindResource("AppFont"),
+            Content = card
+        };
+
+        win.PreviewKeyDown += (_, ke) =>
+        {
+            if (ke.Key == Key.Escape)
+            {
+                CloseMenu();
+                ke.Handled = true;
+            }
+        };
+        win.Deactivated += (_, _) =>
+        {
+            // Defer Hide() so Windows finishes the incoming click/taskbar activation without Z-order flicker
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_menuWindow == win && win.IsVisible && !win.IsActive)
+                    CloseMenu(focusGameAfter: false);
+            }, System.Windows.Threading.DispatcherPriority.Background);
+        };
+        win.Closing += (_, ce) =>
+        {
+            if (_trackerRunning)
+            {
+                ce.Cancel = true;
+                win.Hide();
+            }
+        };
+
+        _menuWindow = win;
+    }
+
     private void OpenMenu_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not System.Windows.Controls.Button btn) return;
 
-        if (MenuPopup.IsOpen && _activeMenuBtn == btn)
+        if (IsMenuOpen && _activeMenuBtn == btn)
         {
-            MenuPopup.IsOpen = false;
+            CloseMenu();
+            return;
+        }
+        if (!IsMenuOpen && _activeMenuBtn == btn && Environment.TickCount64 - _menuClosedAtMs < 200)
+        {
+            _activeMenuBtn = null;
             return;
         }
 
         if (_activeMenuBtn != null)
             _activeMenuBtn.Background = System.Windows.Media.Brushes.Transparent;
 
+        EnsureMenuWindowCreated();
+
         _activeMenuBtn = btn;
         btn.Background = (SolidColorBrush)FindResource("PressedBg");
 
-        MenuPopupContent.Children.Clear();
+        _menuContent.Children.Clear();
         BuildPopupContent(btn.Name);
 
-        MenuPopup.PlacementTarget = btn;
-        MenuPopup.IsOpen = true;
+        var pt = btn.PointToScreen(new System.Windows.Point(0, btn.ActualHeight + 2));
+        var source = PresentationSource.FromVisual(this);
+        double dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        double dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+        _menuWindow.Left = Math.Max(0, (pt.X / dpiX) - 10);
+        _menuWindow.Top = Math.Max(0, pt.Y / dpiY);
+
+        if (!_menuWindow.IsVisible)
+            _menuWindow.Show();
+        _menuWindow.Activate();
     }
 
-    private void MenuPopup_Closed(object sender, EventArgs e)
+    private void CloseMenu(bool focusGameAfter = true)
     {
         if (_activeMenuBtn != null)
         {
             _activeMenuBtn.Background = System.Windows.Media.Brushes.Transparent;
-            _activeMenuBtn = null;
+            if (!focusGameAfter)
+                _menuClosedAtMs = Environment.TickCount64;
+            else
+                _activeMenuBtn = null;
         }
-        FocusGame();
+
+        if (_menuWindow != null && _menuWindow.IsVisible)
+            _menuWindow.Hide();
+
+        if (focusGameAfter && WindowState != WindowState.Minimized)
+        {
+            Keyboard.ClearFocus();
+            Dispatcher.BeginInvoke(FocusGame, System.Windows.Threading.DispatcherPriority.Input);
+        }
     }
 
     private void BuildPopupContent(string menuName)
@@ -441,7 +704,7 @@ public partial class MainWindow : Window
                 AddHint("Auto Attack automatically targets enemies and casts skills.");
                 AddSection("TARGETING");
                 AddToggleRow("Filter by Monster Name", "Only target listed monsters", "targetByName");
-                AddInlineInput("Monster names (e.g. Mummy, Slime)", "targetSearchNames");
+                AddSavedListEditor("Monster or boss name...", "targetSearchNames", "BtnCombat");
                 AddActionButton("Clear Current Target", () => _pipe?.Send("action", "clearTarget"));
                 AddDivider();
                 AddSection("MOVEMENT");
@@ -468,7 +731,7 @@ public partial class MainWindow : Window
                 AddSegmentedModes(new[] { ("None", "None"), ("Selected", "SelectDrop"), ("All Drops", "AllDrop") });
                 AddDivider();
                 AddSection("FILTER ITEM NAMES");
-                AddInlineInput("Item names (comma separated)", "lootSearchNames");
+                AddSavedListEditor("Drop or item name...", "lootSearchNames", "BtnLoot");
                 break;
 
             case "BtnVoice":
@@ -477,7 +740,7 @@ public partial class MainWindow : Window
                 AddActionButton(vOn ? "Disconnect Voice Chat" : "Connect Voice Chat", () =>
                 {
                     _pipe?.Send("voice", "toggle", vOn ? "0" : "1");
-                    MenuPopup.IsOpen = false;
+                    CloseMenu();
                 }, vOn ? "#4D3335" : "#2B5942");
                 AddDivider();
                 AddSection("AUDIO");
@@ -493,7 +756,7 @@ public partial class MainWindow : Window
                 {
                     AddActionButton($"Update to {_availableUpdate.TagName}", () =>
                     {
-                        MenuPopup.IsOpen = false;
+                        CloseMenu();
                         _ = PromptAndApplyUpdateAsync(_availableUpdate);
                     }, "#0A84FF");
                     AddDivider();
@@ -501,7 +764,7 @@ public partial class MainWindow : Window
                 AddSection($"CODEX INFINITY v{AutoUpdater.CurrentVersion}");
                 AddActionButton("Check for Updates", async () =>
                 {
-                    MenuPopup.IsOpen = false;
+                    CloseMenu();
                     try
                     {
                         var info = await AutoUpdater.CheckForUpdateAsync();
@@ -524,21 +787,21 @@ public partial class MainWindow : Window
                 });
                 AddDivider();
                 AddSection("IN-GAME & ROOM");
-                AddActionButton("Print Map Information in Chat", () => { _pipe?.Send("action", "mapInfo"); MenuPopup.IsOpen = false; });
-                AddActionButton("List Room Cells in Chat", () => { _pipe?.Send("action", "listCells"); MenuPopup.IsOpen = false; });
-                AddActionButton("Open Developer Console", () => { _pipe?.Send("action", "devConsole"); MenuPopup.IsOpen = false; });
+                AddActionButton("Print Map Information in Chat", () => { _pipe?.Send("action", "mapInfo"); CloseMenu(); });
+                AddActionButton("List Room Cells in Chat", () => { _pipe?.Send("action", "listCells"); CloseMenu(); });
+                AddActionButton("Open Developer Console", () => { _pipe?.Send("action", "devConsole"); CloseMenu(); });
                 AddDivider();
                 AddSection("MAINTENANCE");
-                AddActionButton("Reset All Features", () => { _pipe?.Send("action", "resetAll"); MenuPopup.IsOpen = false; });
+                AddActionButton("Reset All Features", () => { _pipe?.Send("action", "resetAll"); CloseMenu(); });
                 AddActionButton("Open Game Folder", () =>
                 {
                     if (!string.IsNullOrEmpty(_gameRoot) && Directory.Exists(_gameRoot))
                         Process.Start(new ProcessStartInfo("explorer.exe", _gameRoot) { UseShellExecute = true });
-                    MenuPopup.IsOpen = false;
+                    CloseMenu();
                 });
                 AddActionButton("Open Log File", () =>
                 {
-                    MenuPopup.IsOpen = false;
+                    CloseMenu();
                     AppLogger.Info("Opened log file from menu.");
                     if (File.Exists(AppLogger.LogFilePath))
                         Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{AppLogger.LogFilePath}\"") { UseShellExecute = true });
@@ -547,7 +810,7 @@ public partial class MainWindow : Window
                 });
                 AddActionButton("Re-Patch Game DLL", () =>
                 {
-                    MenuPopup.IsOpen = false;
+                    CloseMenu();
                     if (_gameProcess != null && !_gameProcess.HasExited)
                     {
                         System.Windows.MessageBox.Show("Close the game first before re-patching.", "Codex Client");
@@ -558,7 +821,7 @@ public partial class MainWindow : Window
                 });
                 AddActionButton("Restore Original Game DLL", () =>
                 {
-                    MenuPopup.IsOpen = false;
+                    CloseMenu();
                     if (_gameProcess != null && !_gameProcess.HasExited)
                     {
                         System.Windows.MessageBox.Show("Close the game first before restoring the original DLL.", "Codex Client");
@@ -669,8 +932,8 @@ public partial class MainWindow : Window
         {
             Content = "Save",
             Style = (Style)FindResource("CardBtn"),
-            Height = 34,
-            Padding = new Thickness(12, 0, 12, 0),
+            Height = 30,
+            Padding = new Thickness(10, 0, 10, 0),
             Margin = new Thickness(6, 0, 0, 0)
         };
         var box = new System.Windows.Controls.TextBox
@@ -696,18 +959,6 @@ public partial class MainWindow : Window
             };
             resetTimer.Start();
         }
-        // Transfer Win32 keyboard focus from embedded Unity HWND to the WPF Popup HwndSource
-        box.PreviewMouseDown += (_, _) =>
-        {
-            if (PresentationSource.FromVisual(box) is System.Windows.Interop.HwndSource src)
-                Win32Interop.FocusPopupWindow(src.Handle, _gameHwnd);
-            Dispatcher.BeginInvoke(() =>
-            {
-                box.Focus();
-                Keyboard.Focus(box);
-                box.CaretIndex = box.Text.Length;
-            }, System.Windows.Threading.DispatcherPriority.Input);
-        };
         apply.Click += (_, _) => Save();
         box.PreviewKeyDown += (_, ke) =>
         {
@@ -718,7 +969,7 @@ public partial class MainWindow : Window
             }
             else if (ke.Key == Key.Escape)
             {
-                MenuPopup.IsOpen = false;
+                CloseMenu();
                 ke.Handled = true;
             }
         };
@@ -727,6 +978,209 @@ public partial class MainWindow : Window
         row.Children.Add(apply);
         row.Children.Add(box);
         MenuPopupContent.Children.Add(row);
+    }
+
+    private List<string> ParseSavedList(string key)
+    {
+        string raw = GetVal(key);
+        var list = new List<string>();
+        if (string.IsNullOrWhiteSpace(raw)) return list;
+        foreach (string part in raw.Split(','))
+        {
+            string trimmed = part.Trim();
+            if (!string.IsNullOrEmpty(trimmed) && !list.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+                list.Add(trimmed);
+        }
+        return list;
+    }
+
+    private void SaveList(string key, List<string> items)
+    {
+        string joined = string.Join(", ", items);
+        _state[key] = joined;
+        _pipe?.Send("set", key, joined);
+    }
+
+    private void AddSavedListEditor(string placeholder, string key, string menuName)
+    {
+        var items = ParseSavedList(key);
+
+        // Input row + Add button
+        var inputRow = new DockPanel { LastChildFill = true, Margin = new Thickness(2, 4, 2, 6) };
+        var addBtn = new System.Windows.Controls.Button
+        {
+            Content = "Add",
+            Style = (Style)FindResource("CardBtn"),
+            Height = 30,
+            Padding = new Thickness(10, 0, 10, 0),
+            Margin = new Thickness(6, 0, 0, 0)
+        };
+        var box = new System.Windows.Controls.TextBox
+        {
+            Style = (Style)FindResource("CardInput"),
+            ToolTip = placeholder,
+            Focusable = true
+        };
+
+        void RefreshPopup()
+        {
+            MenuPopupContent.Children.Clear();
+            BuildPopupContent(menuName);
+        }
+
+        void AddEntry()
+        {
+            string raw = box.Text.Trim();
+            if (string.IsNullOrEmpty(raw)) return;
+            var current = ParseSavedList(key);
+            bool changed = false;
+            foreach (string part in raw.Split(','))
+            {
+                string trimmed = part.Trim();
+                if (!string.IsNullOrEmpty(trimmed) && !current.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+                {
+                    current.Add(trimmed);
+                    changed = true;
+                }
+            }
+            if (changed) SaveList(key, current);
+            RefreshPopup();
+        }
+
+        addBtn.Click += (_, _) => AddEntry();
+        box.PreviewKeyDown += (_, ke) =>
+        {
+            if (ke.Key == Key.Enter)
+            {
+                AddEntry();
+                ke.Handled = true;
+            }
+            else if (ke.Key == Key.Escape)
+            {
+                CloseMenu();
+                ke.Handled = true;
+            }
+        };
+
+        DockPanel.SetDock(addBtn, Dock.Right);
+        inputRow.Children.Add(addBtn);
+        inputRow.Children.Add(box);
+        MenuPopupContent.Children.Add(inputRow);
+
+        // Scrollable saved items list
+        var listContainer = new Border
+        {
+            Background = (SolidColorBrush)FindResource("InputBg"),
+            BorderBrush = (SolidColorBrush)FindResource("InputBorder"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(6),
+            Margin = new Thickness(2, 0, 2, 6)
+        };
+
+        if (items.Count == 0)
+        {
+            listContainer.Child = new TextBlock
+            {
+                Text = "No saved names yet.",
+                Foreground = (SolidColorBrush)FindResource("TextHint"),
+                FontSize = 11.5,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                Margin = new Thickness(0, 8, 0, 8)
+            };
+        }
+        else
+        {
+            var stack = new StackPanel();
+            foreach (string entry in items)
+            {
+                string captured = entry;
+                var row = new DockPanel
+                {
+                    LastChildFill = true,
+                    Margin = new Thickness(0, 2, 0, 2)
+                };
+                var itemCard = new Border
+                {
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(44, 44, 46)),
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(8, 4, 4, 4)
+                };
+                var removeBtn = new System.Windows.Controls.Button
+                {
+                    Content = "✕",
+                    Width = 22,
+                    Height = 22,
+                    FontSize = 11,
+                    Background = System.Windows.Media.Brushes.Transparent,
+                    Foreground = (SolidColorBrush)FindResource("TextMuted"),
+                    BorderThickness = new Thickness(0),
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false,
+                    ToolTip = $"Remove {captured}"
+                };
+                removeBtn.Click += (_, _) =>
+                {
+                    var updated = ParseSavedList(key);
+                    updated.RemoveAll(x => x.Equals(captured, StringComparison.OrdinalIgnoreCase));
+                    SaveList(key, updated);
+                    RefreshPopup();
+                };
+                DockPanel.SetDock(removeBtn, Dock.Right);
+                row.Children.Add(removeBtn);
+                row.Children.Add(new TextBlock
+                {
+                    Text = captured,
+                    Foreground = (SolidColorBrush)FindResource("TextMain"),
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                itemCard.Child = row;
+                stack.Children.Add(itemCard);
+            }
+
+            listContainer.Child = new ScrollViewer
+            {
+                Content = stack,
+                MaxHeight = 132,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+        }
+
+        MenuPopupContent.Children.Add(listContainer);
+
+        // Footer with count and Clear All button
+        if (items.Count > 0)
+        {
+            var footer = new DockPanel { LastChildFill = true, Margin = new Thickness(4, 0, 2, 6) };
+            var clearBtn = new System.Windows.Controls.Button
+            {
+                Content = "Clear All",
+                Background = System.Windows.Media.Brushes.Transparent,
+                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 69, 58)),
+                BorderThickness = new Thickness(0),
+                FontSize = 11.5,
+                FontWeight = FontWeights.Medium,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Focusable = false
+            };
+            clearBtn.Click += (_, _) =>
+            {
+                SaveList(key, new List<string>());
+                RefreshPopup();
+            };
+            DockPanel.SetDock(clearBtn, Dock.Right);
+            footer.Children.Add(clearBtn);
+            footer.Children.Add(new TextBlock
+            {
+                Text = $"{items.Count} saved",
+                Foreground = (SolidColorBrush)FindResource("TextHint"),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            MenuPopupContent.Children.Add(footer);
+        }
     }
 
     private void AddActionButton(string label, Action onClick, string bgHex = null)
@@ -817,6 +1271,14 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
     {
+        AppLogger.SetPhase("Closing");
+        _trackerRunning = false;
+        if (_menuWindow != null)
+        {
+            try { _menuWindow.Close(); } catch { }
+            _menuWindow = null;
+        }
+        _heartbeatTimer?.Stop();
         _resizeTimer.Stop();
         _pipe?.Dispose();
         try

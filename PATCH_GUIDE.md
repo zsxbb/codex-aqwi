@@ -44,11 +44,9 @@ flowchart LR
 
 * **Build CI:** `.github/workflows/release.yml` runs on `windows-latest` whenever a `v*` tag is pushed (or via manual `workflow_dispatch`).
 * **Reference DLLs:** Stored in `libs/` so CI builds work directly with zero secrets required. `CodexClient.Core.csproj` exposes `$(GameManagedDir)` defaulting to `$(MSBuildProjectDirectory)\..\libs`.
-* **Generated Release Assets:**
-  * `Codex-Infinity-vX.Y.Z-windows-x64.zip` (`CodexClient.exe` + `README.txt` + `CodexClient.exe.sha256`)
-  * `CodexClient.exe` (standalone binary for in-app auto-updating)
-  * `CodexClient.exe.sha256` (verified by `AutoUpdater.cs` before applying updates)
-* **In-App Update Detection:** `CodexClient` queries `https://api.github.com/repos/zsxbb/codex-aqwi/releases/latest`, compares `tag_name` against `<Version>` in `CodexClient.csproj`, validates the SHA-256 checksum, swaps the executable, and relaunches cleanly.
+* **Generated Release Asset (single file):**
+  * `Codex-Infinity-vX.Y.Z-windows-x64.zip` (contains `CodexClient.exe`, `README.txt`, and `CodexClient.exe.sha256`)
+* **In-App Update Detection:** `CodexClient` queries `https://api.github.com/repos/zsxbb/codex-aqwi/releases/latest`, compares `tag_name` against `<Version>` in `CodexClient.csproj`, downloads and extracts the `.zip`, verifies `CodexClient.exe` against `CodexClient.exe.sha256`, swaps the executable, and relaunches cleanly.
 
 ---
 

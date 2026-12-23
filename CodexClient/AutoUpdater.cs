@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -13,7 +14,7 @@ internal sealed record UpdateInfo(
     Version LatestVersion,
     string TagName,
     string DownloadUrl,
-    string ChecksumUrl,
+    string AssetName,
     string ReleasePageUrl,
     string ReleaseNotes);
 
@@ -25,7 +26,7 @@ internal static class AutoUpdater
 
     private static readonly HttpClient Http = new()
     {
-        Timeout = TimeSpan.FromSeconds(20)
+        Timeout = TimeSpan.FromSeconds(30)
     };
 
     static AutoUpdater()
@@ -39,7 +40,7 @@ internal static class AutoUpdater
         get
         {
             var v = Assembly.GetExecutingAssembly().GetName().Version;
-            return v == null ? new Version(0, 3, 0) : new Version(v.Major, v.Minor, Math.Max(0, v.Build));
+            return v == null ? new Version(0, 3, 1) : new Version(v.Major, v.Minor, Math.Max(0, v.Build));
         }
     }
 
@@ -64,8 +65,11 @@ internal static class AutoUpdater
         string htmlUrl = root.TryGetProperty("html_url", out var htmlProp) ? htmlProp.GetString() ?? "" : "";
         string notes = root.TryGetProperty("body", out var bodyProp) ? bodyProp.GetString() ?? "" : "";
 
-        string downloadUrl = "";
-        string checksumUrl = "";
+        string zipUrl = "";
+        string zipName = "";
+        string exeUrl = "";
+        string exeName = "";
+
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
             foreach (var asset in assets.EnumerateArray())
@@ -73,22 +77,25 @@ internal static class AutoUpdater
                 string name = asset.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                 string url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() ?? "" : "";
 
-                if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-                    (name.Contains("CodexClient", StringComparison.OrdinalIgnoreCase) ||
-                     name.Contains("CodexInfinity", StringComparison.OrdinalIgnoreCase)))
+                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+                    name.Contains("Codex-Infinity", StringComparison.OrdinalIgnoreCase))
                 {
-                    downloadUrl = url;
+                    zipUrl = url;
+                    zipName = name;
                 }
-                else if (name.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase) &&
+                else if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
                          (name.Contains("CodexClient", StringComparison.OrdinalIgnoreCase) ||
                           name.Contains("CodexInfinity", StringComparison.OrdinalIgnoreCase)))
                 {
-                    checksumUrl = url;
+                    exeUrl = url;
+                    exeName = name;
                 }
             }
         }
 
-        return new UpdateInfo(latest, tag, downloadUrl, checksumUrl, htmlUrl, notes);
+        string downloadUrl = !string.IsNullOrEmpty(zipUrl) ? zipUrl : exeUrl;
+        string assetName = !string.IsNullOrEmpty(zipName) ? zipName : exeName;
+        return new UpdateInfo(latest, tag, downloadUrl, assetName, htmlUrl, notes);
     }
 
     public static async Task DownloadAndApplyUpdateAsync(UpdateInfo info)
@@ -108,28 +115,50 @@ internal static class AutoUpdater
             return;
         }
 
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"codex_update_{info.LatestVersion}");
         string tempExe = Path.Combine(Path.GetTempPath(), $"CodexClient_{info.LatestVersion}.exe");
         string tempBat = Path.Combine(Path.GetTempPath(), "codex_apply_update.cmd");
 
-        AppLogger.Info($"Downloading update {info.TagName} from {info.DownloadUrl}");
+        AppLogger.Info($"Downloading update {info.TagName} ({info.AssetName})");
         byte[] data = await Http.GetByteArrayAsync(info.DownloadUrl);
 
-        // Verify SHA-256 checksum when published alongside the release asset
-        if (!string.IsNullOrEmpty(info.ChecksumUrl))
+        if (info.AssetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
         {
-            string expectedLine = (await Http.GetStringAsync(info.ChecksumUrl)).Trim();
-            string expectedHash = expectedLine.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)[0].ToLowerInvariant();
-            string actualHash = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+            Directory.CreateDirectory(tempRoot);
 
-            if (!string.Equals(expectedHash, actualHash, StringComparison.OrdinalIgnoreCase))
+            string tempZip = Path.Combine(tempRoot, info.AssetName);
+            await File.WriteAllBytesAsync(tempZip, data);
+            ZipFile.ExtractToDirectory(tempZip, tempRoot, overwriteFiles: true);
+
+            string extractedExe = Path.Combine(tempRoot, "CodexClient.exe");
+            string extractedSha = Path.Combine(tempRoot, "CodexClient.exe.sha256");
+
+            if (!File.Exists(extractedExe))
+                throw new FileNotFoundException("CodexClient.exe was not found inside the downloaded update package.");
+
+            if (File.Exists(extractedSha))
             {
-                AppLogger.Error($"Update checksum mismatch. Expected={expectedHash}, Actual={actualHash}");
-                throw new InvalidDataException("Downloaded update failed SHA-256 integrity verification.");
-            }
-            AppLogger.Info($"Update SHA-256 verified: {actualHash}");
-        }
+                string expectedLine = (await File.ReadAllTextAsync(extractedSha)).Trim();
+                string expectedHash = expectedLine.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)[0].ToLowerInvariant();
+                byte[] exeBytes = await File.ReadAllBytesAsync(extractedExe);
+                string actualHash = Convert.ToHexString(SHA256.HashData(exeBytes)).ToLowerInvariant();
 
-        await File.WriteAllBytesAsync(tempExe, data);
+                if (!string.Equals(expectedHash, actualHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    AppLogger.Error($"Update checksum mismatch. Expected={expectedHash}, Actual={actualHash}");
+                    throw new InvalidDataException("Downloaded update failed SHA-256 integrity verification.");
+                }
+                AppLogger.Info($"Update SHA-256 verified: {actualHash}");
+            }
+
+            File.Copy(extractedExe, tempExe, overwrite: true);
+            try { Directory.Delete(tempRoot, true); } catch { }
+        }
+        else
+        {
+            await File.WriteAllBytesAsync(tempExe, data);
+        }
 
         int pid = Environment.ProcessId;
         string script =

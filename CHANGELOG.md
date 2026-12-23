@@ -2,6 +2,27 @@
 
 All notable changes to **Codex Infinity** will be documented in this file.
 
+## [0.3.2] - 2026-12-23
+### Added
+- Scrollable saved lists for **Monster/Boss Targets** (`Combat`) and **Drop/Item Filters** (`Loot`) with `Add`, per-item remove (`✕`), and `Clear All`.
+- Compact startup splash window (`520×260`) displaying **`Initializing.. Please Wait..`** that auto-expands to the game window once ready.
+- Single-file GitHub Release packaging (`Codex-Infinity-vX.Y.Z-windows-x64.zip` only) with ZIP extraction and SHA-256 verification inside `AutoUpdater`.
+- Last-50-line rotating diagnostic log (`%AppData%\CodexClient\codex.log`) with UI freeze tracking.
+
+### Changed
+- Migrated Voice Chat transport from raw TCP/UDP port `3000` to single **WSS** WebSocket (`wss://voiceinfinity.sakib.my.id`, port `443` behind Cloudflare Proxy) with `room_peers`/`offline` handling and auto-reconnect backoff.
+- Compacted **iOS Dark Mode** toolbar and popover dimensions (`38px` bar, `32×18` switches, `30px` inputs) and increased OFF-state pill toggle contrast (`#5C5C66` track with `#787884` border).
+- Replaced WPF `<Popup>` with a single reused owned borderless `Window` (`Show()`/`Hide()`).
+- Updated `.github/workflows/workflows.md` to focus strictly on update, deploy, and GitHub release steps.
+
+### Fixed
+- Eliminated startup click freeze ("Not Responding") via deferred `SetParent` embedding after Named Pipe connection and async `NotifyGameActive()` on `Window.Activated`.
+- Eliminated taskbar/title bar focus flicker loop (`SetForegroundWindow` removed from `RestoreGameFocus` and `250ms` focus cooldown added).
+- Fixed dropdown menu closing when clicking text inputs and restored native typing/copy-paste/`Enter`/`Escape` inside `Combat`, `Maid`, and `Loot`.
+- Fixed in-game `Enter` key forwarding with `MapVirtualKey` scan codes and `WM_CHAR (0x0D)`.
+- Fixed splash overlay being hidden by `WindowsFormsHost` airspace during startup (`GameHost` stays `Collapsed` until game attachment).
+- Prevented menu/taskbar minimize flicker by reusing one `_menuWindow` and deferring `Hide()` on `Deactivated`.
+
 ## [0.3.1] - 2026-12-23
 ### Fixed
 - Prevented WPF "Not Responding" freeze when clicking the client window during Unity startup/loading (`_gameReady` pipe guard + off-thread `SendMessageTimeout` responsiveness check).

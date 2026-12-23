@@ -1,74 +1,80 @@
-# Codex Infinity — Release & Development Workflow Standard
+# Codex Infinity — Update, Deploy & GitHub Release Workflow
 
-This document defines the standard checklist and reusable prompt to keep every **Codex Infinity** update consistent in naming, UI style, code quality, builds, and GitHub Actions releases.
-
----
-
-## 1. Project Standards & Conventions
-
-* **Product Name:** `Codex Infinity`
-* **Core Structure:**
-  * `CodexClient/` — WPF **iOS Dark Mode** desktop launcher and toolbar (.NET 8, **SF Pro** font stack).
-  * `CodexClient.Core/` — In-game mod payload (.NET Standard 2.1, Harmony, `VoiceChatManager`, `CodexPipeServer`).
-  * `libs/` — 8 minimal reference DLLs for zero-secret CI builds.
-  * `.github/workflows/release.yml` — Automated GitHub Actions build and release workflow.
-* **Versioning (SemVer):** `MAJOR.MINOR.PATCH` (starting at `0.3.0`).
-  * Must stay synchronized across:
-    * `CodexClient/CodexClient.csproj` (`<Version>`)
-    * `CodexClient.Core/CodexClient.Core.csproj` (`<Version>`)
-    * `CHANGELOG.md`
-    * Git tag (`vX.Y.Z`)
-* **Release Assets (generated automatically by GitHub Actions):**
-  * `Codex-Infinity-vX.Y.Z-windows-x64.zip` (`CodexClient.exe` + `README.txt` + `CodexClient.exe.sha256`)
-  * `CodexClient.exe` (used by the in-app auto-updater)
-  * `CodexClient.exe.sha256` (used for SHA-256 integrity verification)
-* **UI & UX Rules:**
-  * Follow the **iOS Dark Mode** palette (Apple HIG: `#1C1C1E`, `#2C2C2E`, `#38383A`, green `#30D158`, yellow `#FFD60A`, red `#FF453A`).
-  * **Never abbreviate feature names** (e.g., `Auto Attack`, `Infinite Range`, `Keep Cell on Death`, `Print Map Information in Chat`, `Open Developer Console`).
-  * The top-right **Auto Attack** toggle controls *Auto Target + Auto Attack + Auto Skills* together.
-  * Do not reintroduce per-username activation keys or the legacy in-game IMGUI overlay.
-  * Preserve smooth keyboard focus (`Enter`/`Escape` forwarding), debounced async resize, and the Win32 Job Object lifecycle.
+Standard checklist for every **Codex Infinity** version update, build verification, VPS deploy, and GitHub Release.
 
 ---
 
-## 2. Release Checklist
+## 1. Pre-Release Update
 
-1. If **AdventureQuest Worlds: Infinity** updated on Steam:
-   * Copy the updated DLLs into `libs/` (especially `Assembly-CSharp.dll`).
-   * Verify Harmony patches and reflection targets in `CodexClient.Core/CodexClientCore.cs`.
-2. Bump `<Version>` in both `CodexClient/CodexClient.csproj` and `CodexClient.Core/CodexClient.Core.csproj`.
-3. Update `CHANGELOG.md` with the new version summary.
-4. Verify a clean local build (including when `Config.g.cs` does not exist yet):
-   ```powershell
-   Remove-Item "CodexClient.Core\Config.g.cs" -Force -ErrorAction SilentlyContinue
-   dotnet build CodexClient.Core\CodexClient.Core.csproj -c Release --nologo -v quiet
-   dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --no-self-contained `
-     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-     -o Publish\CodexClient --nologo -v quiet
-   ```
-5. Commit, tag `vX.Y.Z`, and push:
-   ```powershell
-   git add .
-   git commit -m "Release Codex Infinity vX.Y.Z"
-   git tag vX.Y.Z
-   git push origin main --tags
-   ```
-6. Confirm the **Release Codex Infinity** workflow passes in **Actions** and publishes all 3 release assets under **Releases**.
+1. **If AQW Infinity updated on Steam:**
+   * Copy updated reference DLLs into `libs/` (especially `Assembly-CSharp.dll`).
+2. **If voice signaling changed (`signaling.js`):**
+   * Deploy the updated file to the VPS and restart PM2 (`pm2 restart codex-voice`).
+   * Ensure `wss://voiceinfinity.sakib.my.id` responds cleanly.
+3. **Sync the new version (`X.Y.Z`, SemVer) in:**
+   * `CodexClient/CodexClient.csproj` → `<Version>X.Y.Z</Version>`
+   * `CodexClient.Core/CodexClient.Core.csproj` → `<Version>X.Y.Z</Version>`
+   * `CHANGELOG.md` → add `## [X.Y.Z] - YYYY-MM-DD`
 
 ---
 
-## 3. Reusable AI Prompt (Copy-Paste)
+## 2. Local Build Check (Before Push)
+
+```powershell
+Remove-Item "CodexClient.Core\Config.g.cs" -Force -ErrorAction SilentlyContinue
+dotnet build CodexClient.Core\CodexClient.Core.csproj -c Release --nologo -v quiet
+dotnet publish CodexClient\CodexClient.csproj -c Release -r win-x64 --no-self-contained `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -o Publish\CodexClient --nologo -v quiet
+```
+
+* Both commands must finish with **0 errors**.
+* Never commit `bin/`, `obj/`, `*.log`, `Publish/*.exe`, `Publish/CodexClient/`, or `*-Assembly-CSharp/`.
+
+---
+
+## 3. GitHub Commit, Tag & Deploy
+
+```powershell
+git add .
+git commit -m "Release Codex Infinity vX.Y.Z"
+git tag vX.Y.Z
+git push origin main --tags
+```
+
+* Tag format must be **`vX.Y.Z`** and strictly higher than the previous release so the in-app updater detects it.
+* To move/re-run an existing tag after a quick fix:
+  ```powershell
+  git tag -fa vX.Y.Z -m "Release Codex Infinity vX.Y.Z"
+  git push origin main
+  git push origin vX.Y.Z --force
+  ```
+
+---
+
+## 4. Post-Push Verification (GitHub)
+
+1. **Actions tab:** Confirm **Release Codex Infinity** (`.github/workflows/release.yml`) completes green.
+2. **Releases tab:** Confirm the release contains **only one downloadable asset**:
+   * `Codex-Infinity-vX.Y.Z-windows-x64.zip` (bundles `CodexClient.exe`, `CodexClient.exe.sha256`, and `README.txt`)
+3. **In-app auto-update:** Confirm the release is public and marked **Latest** so clients detect it via `releases/latest`, verify SHA-256, swap `CodexClient.exe`, and relaunch.
+
+---
+
+## 5. GitHub Repository Requirements
+
+* **Visibility:** Public (required for unauthenticated `releases/latest` checks).
+* **Actions permissions:** `Settings → Actions → General → Workflow permissions → Read and write permissions`.
+* **Secrets:** None required (`libs/` is stored in the repository).
+
+---
+
+## 6. Reusable Release Prompt
 
 ```text
-Follow the standards in .github/workflows/workflows.md.
-Task: [describe the change, feature, bugfix, or version bump].
-
-Mandatory rules:
-1. Keep the CodexClient (WPF iOS Dark Mode, SF Pro font) + CodexClient.Core (Named Pipe IPC) architecture.
-2. Never abbreviate feature names in the UI.
-3. Do not reintroduce per-username activation keys or the legacy in-game IMGUI overlay.
-4. Keep keyboard focus forwarding, Enter/Escape handling, debounced async resize, and Win32 Job Object intact.
-5. Never commit bin/obj, build outputs, temp logs, or *-Assembly-CSharp/ dumps.
-6. Verify clean builds of CodexClient.Core (even without Config.g.cs) and publish CodexClient.exe with 0 errors.
-7. For new releases, sync <Version> in both .csproj files, update CHANGELOG.md, and provide the ready-to-run git commit + tag vX.Y.Z + push commands.
+Follow .github/workflows/workflows.md to release Codex Infinity vX.Y.Z.
+1. Sync <Version> in CodexClient.csproj and CodexClient.Core.csproj and update CHANGELOG.md.
+2. Verify clean builds of CodexClient.Core (without Config.g.cs) and CodexClient.exe with 0 errors.
+3. Ensure no build outputs, logs, or *-Assembly-CSharp/ dumps are committed.
+4. Commit and create tag vX.Y.Z locally (do not push unless asked), and provide the push command.
 ```

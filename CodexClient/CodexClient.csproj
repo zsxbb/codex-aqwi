@@ -6,7 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <Version>0.3.1</Version>
+    <Version>0.3.2</Version>
     <Authors>Codex Team</Authors>
     <Product>Codex Infinity</Product>
     <Description>Standalone iOS-style toolbar client and launcher for AdventureQuest Worlds Infinity.</Description>

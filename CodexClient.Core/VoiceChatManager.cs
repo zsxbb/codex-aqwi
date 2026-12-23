@@ -1,10 +1,13 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 using Concentus;
 using Concentus.Enums;
@@ -67,20 +70,21 @@ public class VoiceChatManager : MonoBehaviour
     private string lastCellName = "";
     private float presenceBroadcastTimer = 0f;
 
-    // TCP Signaling client
+    // WSS Signaling & Audio Relay client (Cloudflare Proxy port 443)
     public bool useExternalSignaling = true;
-    public string signalingServerIP = Config.SignalingServerIP;
-    public int signalingServerPort = Config.SignalingServerPort;
-    private IPEndPoint signalingServerEP;
-    
-    private TcpClient tcpClient;
-    private NetworkStream tcpStream;
-    private Thread tcpThread;
-    private bool isTcpRunning = false;
-    private readonly object tcpLock = new object();
+    public string signalingServerUrl = Config.SignalingServerUrl;
+
+    private ClientWebSocket wsClient;
+    private CancellationTokenSource wsCts;
+    private Task wsTask;
+    private readonly SemaphoreSlim wsSendLock = new SemaphoreSlim(1, 1);
+    private volatile bool isWsRunning = false;
+    private volatile bool isWsPresenceSent = false;
+    private const int MaxTextFrameBytes = 8192;
+    private const int MaxBinaryFrameBytes = 65536;
 
     // Debug variables
-    public bool isTcpConnected = false;
+    public bool isTcpConnected = false; // True when WSS is OPEN
     public string lastTcpError = "None";
     public string lastUdpError = "None";
     public int udpPacketsSent = 0;
@@ -104,10 +108,9 @@ public class VoiceChatManager : MonoBehaviour
 
     void Start()
     {
-        // Force external signaling server to VPS
+        // Use single WSS signaling & audio relay server behind Cloudflare
         useExternalSignaling = true;
-        signalingServerIP = "46.250.228.209";
-        signalingServerPort = 3000;
+        signalingServerUrl = Config.SignalingServerUrl;
 
         // Subscribe to map changing event and network change notifications
         try
@@ -174,57 +177,18 @@ public class VoiceChatManager : MonoBehaviour
         {
             try
             {
-                if (useExternalSignaling)
-                {
-                    try
-                    {
-                        IPAddress[] ips = Dns.GetHostAddresses(signalingServerIP);
-                        IPAddress targetIP = IPAddress.Loopback;
-                        foreach (var ip in ips)
-                        {
-                            if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
-                            {
-                                targetIP = ip;
-                                break;
-                            }
-                        }
-                        signalingServerEP = new IPEndPoint(targetIP, signalingServerPort);
-                    }
-                    catch (Exception dnsEx)
-                    {
-                        Debug.LogError("[CodexVoice] Failed to resolve signaling server DNS: " + dnsEx.Message);
-                        signalingServerEP = new IPEndPoint(IPAddress.Parse("46.250.228.209"), signalingServerPort);
-                    }
-                }
+                connectionStatus = "Connecting...";
+                publicEP = new IPEndPoint(IPAddress.Loopback, 0);
+                myPublicIP = "wss";
 
-                // 1. Initialize UDP Client on random free port
-                udpClient = new UdpClient(0);
-                localPort = ((IPEndPoint)udpClient.Client.LocalEndPoint).Port;
-
-                // 2. Query Google STUN server for public IP:Port
-                publicEP = GetPublicIPWithSocket(udpClient);
-                if (publicEP == null)
-                {
-                    connectionStatus = "STUN Failed (using local)";
-                    publicEP = new IPEndPoint(IPAddress.Loopback, localPort);
-                    myPublicIP = "127.0.0.1";
-                }
-                else
-                {
-                    connectionStatus = "Ready";
-                    myPublicIP = publicEP.Address.ToString();
-                }
-
-                // 3. Initialize Opus Encoder
+                // 1. Initialize Opus Encoder & Loopback Decoder
                 encoder = new OpusEncoder(sampleRate, 1, OpusApplication.OPUS_APPLICATION_VOIP);
                 loopbackDecoder = new OpusDecoder(sampleRate, 1);
 
-                // 4. Start Receiver Thread
-                receiveThread = new Thread(ReceiveLoop);
-                receiveThread.IsBackground = true;
-                receiveThread.Start();
+                // 2. Start WSS connection + receive loop
+                StartTcpSignaling();
 
-                // 5. Trigger microphone recording on Main Thread
+                // 3. Trigger microphone recording on Main Thread
                 Loom.QueueOnMainThread(() =>
                 {
                     loopbackGO = new GameObject("VoiceLoopback");
@@ -235,11 +199,6 @@ public class VoiceChatManager : MonoBehaviour
                         audioSrc.volume = voiceVolume;
                     }
                     StartMicrophone();
-                    BroadcastPresence(true);
-                    if (useExternalSignaling)
-                    {
-                        StartTcpSignaling();
-                    }
                 });
             }
             catch (Exception ex)
@@ -318,139 +277,229 @@ public class VoiceChatManager : MonoBehaviour
     {
         StopTcpSignaling();
 
-        isTcpRunning = true;
-        tcpThread = new Thread(TcpReceiveLoop);
-        tcpThread.IsBackground = true;
-        tcpThread.Start();
+        isWsRunning = true;
+        isWsPresenceSent = false;
+        wsCts = new CancellationTokenSource();
+        var token = wsCts.Token;
+        wsTask = Task.Run(() => WebSocketLoopAsync(token));
     }
 
     private void StopTcpSignaling()
     {
-        isTcpRunning = false;
+        isWsRunning = false;
+        isWsPresenceSent = false;
+        isTcpConnected = false;
 
-        lock (tcpLock)
+        var cts = wsCts;
+        wsCts = null;
+        if (cts != null)
         {
-            if (tcpStream != null)
-            {
-                try { tcpStream.Close(); } catch {}
-                tcpStream = null;
-            }
-            if (tcpClient != null)
-            {
-                try { tcpClient.Close(); } catch {}
-                tcpClient = null;
-            }
+            try { cts.Cancel(); } catch { }
         }
 
-        if (tcpThread != null)
+        var ws = wsClient;
+        wsClient = null;
+        if (ws != null)
         {
-            tcpThread = null;
+            try
+            {
+                if (ws.State == WebSocketState.Open || ws.State == WebSocketState.CloseReceived)
+                {
+                    using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(1.5));
+                    ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "client disconnect", closeCts.Token).GetAwaiter().GetResult();
+                }
+            }
+            catch { }
+            try { ws.Dispose(); } catch { }
         }
+
+        if (cts != null)
+        {
+            try { cts.Dispose(); } catch { }
+        }
+        wsTask = null;
     }
 
     private void SendTcpMessage(string message)
     {
-        lock (tcpLock)
+        var ws = wsClient;
+        if (ws == null || ws.State != WebSocketState.Open || !isWsRunning) return;
+
+        byte[] bytes = Encoding.UTF8.GetBytes(message);
+        if (bytes.Length > MaxTextFrameBytes)
         {
-            if (tcpStream == null || !isTcpRunning) return;
-            try
+            Debug.LogWarning("[CodexVoice] Text frame exceeded 8192 bytes; skipped.");
+            return;
+        }
+
+        _ = SendWsFrameAsync(ws, bytes, WebSocketMessageType.Text);
+    }
+
+    private async Task SendWsFrameAsync(ClientWebSocket ws, byte[] payload, WebSocketMessageType type)
+    {
+        if (ws == null || ws.State != WebSocketState.Open) return;
+        bool acquired = false;
+        try
+        {
+            await wsSendLock.WaitAsync(1000).ConfigureAwait(false);
+            acquired = true;
+            if (ws.State == WebSocketState.Open)
             {
-                byte[] bytes = Encoding.UTF8.GetBytes(message + "\n");
-                tcpStream.Write(bytes, 0, bytes.Length);
+                var token = wsCts != null ? wsCts.Token : CancellationToken.None;
+                await ws.SendAsync(new ArraySegment<byte>(payload), type, true, token).ConfigureAwait(false);
+                if (type == WebSocketMessageType.Binary) udpPacketsSent++;
             }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[CodexVoice] Failed to send TCP message: " + ex.Message);
-            }
+        }
+        catch (Exception ex)
+        {
+            if (type == WebSocketMessageType.Binary)
+                lastUdpError = "SendAudioWSS: " + ex.Message;
+            else
+                lastTcpError = "SendTextWSS: " + ex.Message;
+        }
+        finally
+        {
+            if (acquired) wsSendLock.Release();
         }
     }
 
-    private void TcpReceiveLoop()
+    private async Task WebSocketLoopAsync(CancellationToken token)
     {
-        while (isTcpRunning)
+        int backoffMs = 1000;
+        byte[] recvBuffer = new byte[8192];
+
+        while (isWsRunning && !token.IsCancellationRequested)
         {
+            ClientWebSocket ws = null;
             try
             {
-                lock (tcpLock)
-                {
-                    tcpClient = new TcpClient();
-                }
+                ws = new ClientWebSocket();
+                ws.Options.KeepAliveInterval = TimeSpan.Zero; // Server handles 25s ping/pong heartbeat
+                wsClient = ws;
+                isWsPresenceSent = false;
 
-                Debug.Log($"[CodexVoice] Connecting to signaling server at {signalingServerIP}:{signalingServerPort}...");
-                
-                var result = tcpClient.BeginConnect(signalingServerIP, signalingServerPort, null, null);
-                var success = result.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(5));
-                if (!success)
-                {
-                    throw new SocketException((int)SocketError.TimedOut);
-                }
-                tcpClient.EndConnect(result);
+                connectionStatus = "Connecting...";
+                Debug.Log($"[CodexVoice] Connecting to WSS signaling server at {signalingServerUrl}...");
 
-                lock (tcpLock)
+                using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
-                    tcpStream = tcpClient.GetStream();
+                    connectCts.CancelAfter(TimeSpan.FromSeconds(10));
+                    await ws.ConnectAsync(new Uri(signalingServerUrl), connectCts.Token).ConfigureAwait(false);
                 }
 
                 isTcpConnected = true;
                 lastTcpError = "None";
-                Debug.Log("[CodexVoice] Connected to signaling server successfully.");
+                connectionStatus = "Connected (WSS)";
+                backoffMs = 1000;
+                Debug.Log("[CodexVoice] Connected to WSS signaling server.");
 
-                SendTcpPresenceUpdate();
+                // Re-send room presence immediately on open/reconnect
+                Loom.QueueOnMainThread(SendTcpPresenceUpdate);
 
-                byte[] buffer = new byte[4096];
-                StringBuilder sb = new StringBuilder();
-
-                while (isTcpRunning)
+                using var ms = new MemoryStream();
+                while (isWsRunning && !token.IsCancellationRequested && ws.State == WebSocketState.Open)
                 {
-                    int readBytes = tcpStream.Read(buffer, 0, buffer.Length);
-                    if (readBytes <= 0) break; // Disconnected
-
-                    string chunk = Encoding.UTF8.GetString(buffer, 0, readBytes);
-                    sb.Append(chunk);
-
-                    string content = sb.ToString();
-                    int newlineIdx = content.IndexOf('\n');
-                    while (newlineIdx >= 0)
+                    ms.SetLength(0);
+                    WebSocketReceiveResult result;
+                    do
                     {
-                        string line = content.Substring(0, newlineIdx).Trim();
-                        content = content.Substring(newlineIdx + 1);
-                        sb.Clear();
-                        sb.Append(content);
-
-                        if (!string.IsNullOrEmpty(line))
+                        result = await ws.ReceiveAsync(new ArraySegment<byte>(recvBuffer), token).ConfigureAwait(false);
+                        if (result.MessageType == WebSocketMessageType.Close)
                         {
-                            try
-                            {
-                                ProcessTcpMessage(line);
-                            }
-                            catch (Exception ex)
-                            {
-                                Debug.LogError("[CodexVoice] Error processing TCP message: " + ex.Message);
-                            }
+                            goto Reconnect;
                         }
 
-                        newlineIdx = content.IndexOf('\n');
+                        if (ms.Length + result.Count > MaxBinaryFrameBytes)
+                        {
+                            ms.SetLength(0);
+                            break;
+                        }
+
+                        ms.Write(recvBuffer, 0, result.Count);
+                    } while (!result.EndOfMessage);
+
+                    if (ms.Length == 0) continue;
+
+                    if (result.MessageType == WebSocketMessageType.Text)
+                    {
+                        string text = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length).Trim();
+                        if (!string.IsNullOrEmpty(text))
+                        {
+                            ProcessTcpMessage(text);
+                        }
+                    }
+                    else if (result.MessageType == WebSocketMessageType.Binary)
+                    {
+                        udpPacketsReceived++;
+                        if (!isDeafened)
+                        {
+                            HandleIncomingBinaryAudio(ms.GetBuffer(), (int)ms.Length);
+                        }
                     }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                break;
             }
             catch (Exception ex)
             {
                 isTcpConnected = false;
+                isWsPresenceSent = false;
                 lastTcpError = ex.Message;
-                Debug.LogWarning($"[CodexVoice] Signaling connection error: {ex.Message}. Retrying in 5s...");
+                connectionStatus = "Reconnecting...";
+                Debug.LogWarning($"[CodexVoice] WSS error: {ex.Message}. Retrying in {backoffMs / 1000}s...");
             }
 
+        Reconnect:
             isTcpConnected = false;
-            lock (tcpLock)
+            isWsPresenceSent = false;
+            if (ws != null)
             {
-                if (tcpStream != null) { try { tcpStream.Close(); } catch {} tcpStream = null; }
-                if (tcpClient != null) { try { tcpClient.Close(); } catch {} tcpClient = null; }
+                if (ReferenceEquals(wsClient, ws)) wsClient = null;
+                try { ws.Dispose(); } catch { }
             }
 
-            for (int i = 0; i < 50 && isTcpRunning; i++)
+            if (!isWsRunning || token.IsCancellationRequested) break;
+
+            try
             {
-                Thread.Sleep(100);
+                await Task.Delay(backoffMs, token).ConfigureAwait(false);
             }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            backoffMs = Math.Min(backoffMs * 2, 5000);
+        }
+    }
+
+    private void HandleIncomingBinaryAudio(byte[] packet, int length)
+    {
+        // Format: [1 byte: nameLen][username UTF-8 bytes][audio payload]
+        if (length < 2) return;
+        int nameLen = packet[0];
+        if (nameLen <= 0 || length < 1 + nameLen) return;
+
+        string senderName = Encoding.UTF8.GetString(packet, 1, nameLen);
+        int payloadLen = length - 1 - nameLen;
+        if (payloadLen <= 1) return;
+
+        if (Entity.mainPlayer != null && senderName.Equals(Entity.mainPlayer.Name, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        byte[] audioData = new byte[payloadLen];
+        Array.Copy(packet, 1 + nameLen, audioData, 0, payloadLen);
+
+        lock (peersLock)
+        {
+            if (!activePeers.TryGetValue(senderName, out var peer))
+            {
+                peer = new RemotePeer(senderName, new IPEndPoint(IPAddress.Loopback, 0), sampleRate, frameSize);
+                activePeers[senderName] = peer;
+                Debug.Log("[CodexVoice] Mapped remote peer via WSS: " + senderName);
+            }
+            peer.FeedAudio(audioData);
         }
     }
 
@@ -491,6 +540,41 @@ public class VoiceChatManager : MonoBehaviour
                 if (isNew && Singleton<UIChat>.Instance != null)
                 {
                     Singleton<UIChat>.Instance.SetText($"<color=yellow>[Codex] Voice connection established: {username}</color>");
+                }
+            });
+        }
+        else if (line.Contains("\"action\":\"room_peers\""))
+        {
+            List<string> peers = ExtractJsonStringArray(line, "peers");
+            Loom.QueueOnMainThread(() =>
+            {
+                lock (peersLock)
+                {
+                    var peerSet = new HashSet<string>(peers, StringComparer.OrdinalIgnoreCase);
+
+                    // Remove peers no longer in the room snapshot
+                    var toRemove = new List<string>();
+                    foreach (var kv in activePeers)
+                    {
+                        if (!peerSet.Contains(kv.Key))
+                            toRemove.Add(kv.Key);
+                    }
+                    foreach (string oldName in toRemove)
+                    {
+                        activePeers[oldName].Dispose();
+                        activePeers.Remove(oldName);
+                    }
+
+                    // Ensure current room peers exist
+                    foreach (string name in peers)
+                    {
+                        if (string.IsNullOrEmpty(name)) continue;
+                        if (Entity.mainPlayer != null && name.Equals(Entity.mainPlayer.Name, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!activePeers.ContainsKey(name))
+                        {
+                            activePeers[name] = new RemotePeer(name, new IPEndPoint(IPAddress.Loopback, 0), sampleRate, frameSize);
+                        }
+                    }
                 }
             });
         }
@@ -550,26 +634,59 @@ public class VoiceChatManager : MonoBehaviour
         return "";
     }
 
+    private static List<string> ExtractJsonStringArray(string json, string key)
+    {
+        var result = new List<string>();
+        string pattern = $"\"{key}\":[";
+        int startIdx = json.IndexOf(pattern, StringComparison.Ordinal);
+        if (startIdx < 0)
+        {
+            pattern = $"\"{key}\": [";
+            startIdx = json.IndexOf(pattern, StringComparison.Ordinal);
+            if (startIdx < 0) return result;
+        }
+        startIdx += pattern.Length;
+        int endIdx = json.IndexOf(']', startIdx);
+        if (endIdx < 0) return result;
+
+        string inner = json.Substring(startIdx, endIdx - startIdx);
+        int pos = 0;
+        while (pos < inner.Length)
+        {
+            int q1 = inner.IndexOf('"', pos);
+            if (q1 < 0) break;
+            int q2 = inner.IndexOf('"', q1 + 1);
+            if (q2 < 0) break;
+            result.Add(inner.Substring(q1 + 1, q2 - q1 - 1));
+            pos = q2 + 1;
+        }
+        return result;
+    }
+
+    private static string EscapeJson(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        return s.Replace("\\", "\\\\").Replace("\"", "\\\"");
+    }
+
     private void SendTcpPresenceUpdate()
     {
-        if (Entity.mainPlayer == null || publicEP == null || !isTcpRunning) return;
+        var ws = wsClient;
+        if (Entity.mainPlayer == null || ws == null || ws.State != WebSocketState.Open || !isWsRunning) return;
 
-        string localIP = GetLocalIPAddress();
         string map = Area.currentArea != null ? Area.currentArea.Name : "";
-        string cell = Entity.mainPlayer.Frame;
+        string cell = Entity.mainPlayer.Frame ?? "";
+        string username = Entity.mainPlayer.Name ?? "";
 
         string msg = "{" +
                      $"\"action\":\"update\"," +
-                     $"\"username\":\"{Entity.mainPlayer.Name}\"," +
-                     $"\"map\":\"{map}\"," +
-                     $"\"cell\":\"{cell}\"," +
-                     $"\"publicIP\":\"{publicEP.Address}\"," +
-                     $"\"publicPort\":{publicEP.Port}," +
-                     $"\"localIP\":\"{localIP}\"," +
-                     $"\"localPort\":{localPort}" +
+                     $"\"username\":\"{EscapeJson(username)}\"," +
+                     $"\"map\":\"{EscapeJson(map)}\"," +
+                     $"\"cell\":\"{EscapeJson(cell)}\"" +
                      "}";
 
         SendTcpMessage(msg);
+        isWsPresenceSent = true;
     }
 
     private void StartMicrophone()
@@ -692,13 +809,7 @@ public class VoiceChatManager : MonoBehaviour
             BroadcastPresence(true);
         }
 
-        // Send Keep-Alive packets to keep NAT holes open
-        keepAliveTimer += Time.deltaTime;
-        if (keepAliveTimer >= 1.0f)
-        {
-            keepAliveTimer = 0f;
-            SendKeepAliveToPeers();
-        }
+        // Server sends WebSocket ping/pong heartbeat every 25s; no manual keep-alive needed.
 
         // 2. Check for Map changes to auto-broadcast ping
         if (Area.currentArea != null && Area.currentArea.Name != lastMapName)
@@ -829,21 +940,25 @@ public class VoiceChatManager : MonoBehaviour
     {
         if (useExternalSignaling)
         {
-            if (Entity.mainPlayer == null || signalingServerEP == null) return;
+            var ws = wsClient;
+            if (Entity.mainPlayer == null || ws == null || ws.State != WebSocketState.Open || !isWsPresenceSent) return;
             try
             {
                 byte[] nameBytes = Encoding.UTF8.GetBytes(Entity.mainPlayer.Name);
-                byte[] packet = new byte[1 + nameBytes.Length + data.Length];
+                if (nameBytes.Length > 255) return;
+                int totalLen = 1 + nameBytes.Length + data.Length;
+                if (totalLen > MaxBinaryFrameBytes) return;
+
+                byte[] packet = new byte[totalLen];
                 packet[0] = (byte)nameBytes.Length;
                 Array.Copy(nameBytes, 0, packet, 1, nameBytes.Length);
                 Array.Copy(data, 0, packet, 1 + nameBytes.Length, data.Length);
 
-                udpClient.Send(packet, packet.Length, signalingServerEP);
-                udpPacketsSent++;
+                _ = SendWsFrameAsync(ws, packet, WebSocketMessageType.Binary);
             }
             catch (Exception ex)
             {
-                lastUdpError = "SendAudio: " + ex.Message;
+                lastUdpError = "SendAudioWSS: " + ex.Message;
             }
             return;
         }
@@ -872,47 +987,7 @@ public class VoiceChatManager : MonoBehaviour
 
     private void SendKeepAliveToPeers()
     {
-        if (useExternalSignaling)
-        {
-            if (Entity.mainPlayer == null || signalingServerEP == null) return;
-            try
-            {
-                byte[] nameBytes = Encoding.UTF8.GetBytes(Entity.mainPlayer.Name);
-                byte[] packet = new byte[1 + nameBytes.Length + 1];
-                packet[0] = (byte)nameBytes.Length;
-                Array.Copy(nameBytes, 0, packet, 1, nameBytes.Length);
-                packet[packet.Length - 1] = 0; // 1-byte keep-alive payload
-
-                udpClient.Send(packet, packet.Length, signalingServerEP);
-                udpPacketsSent++;
-            }
-            catch (Exception ex)
-            {
-                lastUdpError = "SendKeepAlive: " + ex.Message;
-            }
-            return;
-        }
-
-        lock (peersLock)
-        {
-            if (activePeers.Count == 0) return;
-            byte[] keepAliveData = new byte[] { 0 };
-            foreach (var peer in activePeers.Values)
-            {
-                if (peer.endpoint != null)
-                {
-                    try
-                    {
-                        udpClient.Send(keepAliveData, keepAliveData.Length, peer.endpoint);
-                        udpPacketsSent++;
-                    }
-                    catch (Exception ex)
-                    {
-                        lastUdpError = "SendKeepAliveP2P: " + ex.Message;
-                    }
-                }
-            }
-        }
+        // Not needed for WSS transport (server sends 25s ping/pong heartbeat).
     }
 
     private void ReceiveLoop()
@@ -929,35 +1004,8 @@ public class VoiceChatManager : MonoBehaviour
 
                 if (useExternalSignaling)
                 {
-                    // Check if it matches the signaling server IP address
-                    if (signalingServerEP != null && remoteEP.Address.Equals(signalingServerEP.Address))
-                    {
-                        // Parse format: [NameLen (1 byte)][Name][Payload]
-                        if (packet.Length < 2) continue;
-                        int nameLen = packet[0];
-                        if (packet.Length < 1 + nameLen) continue;
-
-                        string senderName = Encoding.UTF8.GetString(packet, 1, nameLen);
-                        int payloadLen = packet.Length - 1 - nameLen;
-                        
-                        // Ignore keepalives
-                        if (payloadLen <= 1) continue;
-
-                        byte[] audioData = new byte[payloadLen];
-                        Array.Copy(packet, 1 + nameLen, audioData, 0, payloadLen);
-
-                        lock (peersLock)
-                        {
-                            if (!activePeers.TryGetValue(senderName, out var peer))
-                            {
-                                IPEndPoint dummyEP = new IPEndPoint(IPAddress.Loopback, 0);
-                                peer = new RemotePeer(senderName, dummyEP, sampleRate, frameSize);
-                                activePeers[senderName] = peer;
-                                Debug.Log("[CodexVoice] Automatically mapped remote peer via VPS UDP: " + senderName);
-                            }
-                            peer.FeedAudio(audioData);
-                        }
-                    }
+                    // Handled via WSS WebSocketLoopAsync
+                    continue;
                 }
                 else
                 {

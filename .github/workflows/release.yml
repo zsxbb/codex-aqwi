@@ -117,16 +117,12 @@ jobs:
 
           **Requirements:** Windows 10/11 (64-bit) • [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) • AdventureQuest Worlds: Infinity (Steam)
 
-          ### Downloads
-          | File | Description |
-          |---|---|
-          | ``$zipName`` | **Recommended for new users** — extract and run ``CodexClient.exe`` (includes ``README.txt`` & checksum). |
-          | ``CodexClient.exe`` | Standalone portable executable (used by in-app auto-updater). |
-          | ``CodexClient.exe.sha256`` | SHA-256 checksum for integrity verification. |
+          ### Download
+          Download **``$zipName``** below — contains ``CodexClient.exe``, ``README.txt``, and ``CodexClient.exe.sha256``.
 
           ### Quick Start
           1. Close AdventureQuest Worlds: Infinity if it is running.
-          2. Download & extract **``$zipName``**.
+          2. Extract **``$zipName``** to any folder.
           3. Run **``CodexClient.exe``** — it detects Steam, patches safely (`.bak` backup), and opens the game inside the toolbar client.
 
           ### Restore Original Game
@@ -141,7 +137,4 @@ jobs:
           name: Codex Infinity ${{ steps.meta.outputs.tag }}
           body_path: dist/release-notes.md
           generate_release_notes: true
-          files: |
-            dist/${{ steps.meta.outputs.zip_name }}
-            dist/CodexClient.exe
-            dist/CodexClient.exe.sha256
+          files: dist/${{ steps.meta.outputs.zip_name }}
