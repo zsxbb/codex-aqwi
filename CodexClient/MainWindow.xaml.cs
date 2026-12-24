@@ -476,20 +476,81 @@ public partial class MainWindow : Window
         var proc = _gameProcess;
         _ = Task.Run(async () =>
         {
-            // 1. Wait until the Named Pipe connects (proves Unity finished booting and is pumping frames)
-            for (int i = 0; i < 360; i++)
+            var waitSw = Stopwatch.StartNew();
+            int lastSec = -1;
+
+            // 1. Wait until the Named Pipe connects (cold boot on first launch can take 40-90s!)
+            for (int i = 0; i < 1200; i++)
             {
                 if (proc.HasExited) return;
                 if (_gameReady) break;
-                await Task.Delay(50);
+
+                int sec = (int)waitSw.Elapsed.TotalSeconds;
+                if (sec != lastSec)
+                {
+                    lastSec = sec;
+                    _ = Dispatcher.BeginInvoke(() =>
+                    {
+                        if (_gameReady || _gameHwnd != IntPtr.Zero) return;
+                        if (sec >= 10)
+                        {
+                            OverlayStatus.Text = "First launch may take a moment while Unity loads...";
+                            LoadingHint.Text = $"Loading game assets.. ({sec}s)";
+                        }
+                        else
+                        {
+                            LoadingHint.Text = $"Initializing.. ({sec}s)";
+                        }
+                    });
+                }
+
+                await Task.Delay(100);
             }
 
-            // 2. Wait until Unity HWND is STABLY responsive (3 consecutive pings) so SetParent never deadlocks
+            if (proc.HasExited || !_gameReady)
+            {
+                AppLogger.Warn("Timed out waiting for Named Pipe connection.");
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    if (_gameHwnd != IntPtr.Zero) return;
+                    OverlayStatus.Text = "Game took too long to connect.\nTry closing the game window and launching again.";
+                    LoadingBar.Visibility = Visibility.Collapsed;
+                    LoadingHint.Visibility = Visibility.Collapsed;
+                    BtnLaunch.Visibility = Visibility.Visible;
+                    SetStatus("Timed out", "#FF453A");
+                });
+                return;
+            }
+
+            await AttachWhenResponsiveAsync(proc);
+        });
+    }
+
+    private int _attachingFlag;
+
+    private async Task AttachWhenResponsiveAsync(Process proc)
+    {
+        if (System.Threading.Interlocked.CompareExchange(ref _attachingFlag, 1, 0) != 0)
+            return;
+
+        try
+        {
+            if (_gameHwnd != IntPtr.Zero) return;
+
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                if (_gameHwnd != IntPtr.Zero) return;
+                OverlayStatus.Text = "Attaching game window...";
+                LoadingHint.Text = "Almost ready..";
+            });
+
+            // Wait until Unity HWND is STABLY responsive (3 consecutive pings) so SetParent never deadlocks.
+            // Fresh 60s window after pipe connects so slow cold boots never leave the game detached.
             IntPtr hwnd = IntPtr.Zero;
             int stablePings = 0;
-            for (int i = 0; i < 180; i++)
+            for (int i = 0; i < 500; i++)
             {
-                if (proc.HasExited) return;
+                if (proc.HasExited || _gameHwnd != IntPtr.Zero) return;
                 proc.Refresh();
                 IntPtr cand = proc.MainWindowHandle;
                 if (cand != IntPtr.Zero && Win32Interop.IsWindowResponsive(cand, 120))
@@ -505,7 +566,7 @@ public partial class MainWindow : Window
                 else
                 {
                     stablePings = 0;
-                    await Task.Delay(80);
+                    await Task.Delay(100);
                 }
             }
 
@@ -519,7 +580,11 @@ public partial class MainWindow : Window
             {
                 AppLogger.Warn("Timed out waiting for responsive Unity HWND.");
             }
-        });
+        }
+        finally
+        {
+            System.Threading.Interlocked.Exchange(ref _attachingFlag, 0);
+        }
     }
 
     private void BeginEmbedGameWindow(IntPtr hwnd)
@@ -650,6 +715,12 @@ public partial class MainWindow : Window
                 else
                 {
                     SetStatus("Attaching...", "#FFD60A");
+                    OverlayStatus.Text = "Attaching game window...";
+                    if (_gameProcess != null && !_gameProcess.HasExited)
+                    {
+                        var proc = _gameProcess;
+                        _ = Task.Run(() => AttachWhenResponsiveAsync(proc));
+                    }
                 }
             }
             else if (_gameProcess != null && !_gameProcess.HasExited)

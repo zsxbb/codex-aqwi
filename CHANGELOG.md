@@ -2,6 +2,13 @@
 
 All notable changes to **Codex Infinity** will be documented in this file.
 
+## [0.3.4] - 2026-12-24
+### Added
+- Live cold-boot status and elapsed timer on the startup splash screen (`Initializing.. (Xs)` → `First launch may take a moment while Unity loads...` → `Attaching game window...`), with clear timeout recovery and a `Launch Game` retry button.
+
+### Fixed
+- Fixed first-launch/cold-boot game window staying detached behind the splash screen by extending the Named Pipe wait to 2 minutes, starting a fresh 60-second responsive-HWND wait after pipe connection, and automatically triggering `AttachWhenResponsiveAsync` from `OnPipeConnectionChanged(true)` (guarded against double-attach).
+
 ## [0.3.3] - 2026-12-24
 ### Added
 - **Smart Mechanic** (`SmartEvadeManager`) replacing the **Keep Cell on Death** toolbar pill to automatically evade red zones, `SafeTile` (Green) mechanics, multi-layer donuts (`WaveTile`, circular & rectangular), `AimTelegraph`, rotating/wide-sweep lasers (`BeamTile`, targeting the un-swept blind-spot angle), `MoveTile`, and incoming enemy projectiles (`MonsterBolt`).
