@@ -7,6 +7,7 @@ All notable changes to **Codex Infinity** will be documented in this file.
 - Live cold-boot status and elapsed timer on the startup splash screen (`Initializing.. (Xs)` → `First launch may take a moment while Unity loads...` → `Attaching game window...`), with clear timeout recovery and a `Launch Game` retry button.
 
 ### Fixed
+- Increased `AutoUpdater` download `HttpClient.Timeout` from 5 minutes to **10 minutes** for slower connections.
 - Fixed first-launch/cold-boot game window staying detached behind the splash screen by extending the Named Pipe wait to 2 minutes, starting a fresh 60-second responsive-HWND wait after pipe connection, and automatically triggering `AttachWhenResponsiveAsync` from `OnPipeConnectionChanged(true)` (guarded against double-attach).
 
 ## [0.3.3] - 2026-12-24

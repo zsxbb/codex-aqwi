@@ -33,7 +33,7 @@ internal static class AutoUpdater
 
     private static readonly HttpClient Http = new()
     {
-        Timeout = TimeSpan.FromMinutes(5)
+        Timeout = TimeSpan.FromMinutes(10)
     };
 
     static AutoUpdater()
